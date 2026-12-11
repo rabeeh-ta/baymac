@@ -1,0 +1,499 @@
+import AppKit
+
+/// Settings in three tabs. Each option sits next to what it changes, so no tab depends on another.
+/// General: what agents may do, permissions, startup and updates. Connect: Baymac on or off, its
+/// addresses, token and agent setup. Remote Access: the tunnel.
+final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTextFieldDelegate {
+    enum Tab: Int, CaseIterable {
+        case general, connect, remote
+
+        var title: String {
+            switch self {
+            case .general: return "General"
+            case .connect: return "Connect"
+            case .remote: return "Remote Access"
+            }
+        }
+    }
+
+    private static let width: CGFloat = 480
+    private let app: AppController
+    private let onClose: () -> Void
+    let window: NSWindow
+    private let tabs = NSTabView()
+
+    // General
+    private let scriptsBox = NSButton()
+    private let loginBox = NSButton()
+    private let accessibilityRow = NSStackView()
+    private let screenRow = NSStackView()
+    private let updateLabel = UI.label("", size: 11.5, color: .secondaryLabelColor)
+    private let updateButton = NSButton()
+
+    // Connect
+    private let serverStatus = UI.label("", weight: .medium)
+    private let serverDot = NSImageView()
+    private let serverButton = NSButton()
+    private let portField = NSTextField()
+    private let networkBox = NSButton()
+    private let localAddress = UI.mono("", width: 280)
+    private let networkAddress = UI.mono("", width: 280)
+    private let remoteAddress = UI.mono("", width: 280)
+    private var networkRow = NSView()
+    private var remoteRow = NSView()
+    private let tokenField = UI.mono("", width: 220)
+    private var tokenVisible = false
+    private let showTokenButton = NSButton()
+    private let clientPopup = NSPopUpButton()
+    private let placePopup = NSPopUpButton()
+    private let snippetField = UI.mono("", width: SettingsWindow.width - 24)
+    private var connectDetails = NSView()
+
+    // Remote
+    private let tunnelStatus = UI.label("", weight: .medium)
+    private let tunnelDot = NSImageView()
+    private let tunnelButton = NSButton()
+    private let quickRadio = NSButton()
+    private let customRadio = NSButton()
+    private let hostnameField = NSTextField()
+    private let tunnelTokenField = NSSecureTextField()
+    private let customFields = NSStackView()
+    private let customHint = UI.label("", size: 11.5, color: .systemOrange)
+
+    init(app: AppController, onClose: @escaping () -> Void) {
+        self.app = app
+        self.onClose = onClose
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width + 78, height: 440),
+                          styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        super.init()
+        window.title = "Baymac Settings"
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        build()
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: AppController.changedNotification, object: nil)
+    }
+
+    func show(tab: Tab?) {
+        if let tab { tabs.selectTabViewItem(at: tab.rawValue) }
+        refresh()
+        NSApp.activate(ignoringOtherApps: true)
+        if !window.isVisible { window.center() }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Lays out one tab without showing the window, for rendering pictures of Settings.
+    func prepareSnapshot(tab: Int) {
+        tabs.selectTabViewItem(at: tab)
+        refresh()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self)
+        onClose()
+    }
+
+    // MARK: Layout
+
+    private func build() {
+        tabs.delegate = self
+        for tab in Tab.allCases {
+            let item = NSTabViewItem(identifier: tab.rawValue)
+            item.label = tab.title
+            let content: NSView
+            switch tab {
+            case .general: content = generalTab()
+            case .connect: content = connectTab()
+            case .remote: content = remoteTab()
+            }
+            let holder = NSView()
+            content.translatesAutoresizingMaskIntoConstraints = false
+            holder.addSubview(content)
+            NSLayoutConstraint.activate([
+                content.topAnchor.constraint(equalTo: holder.topAnchor, constant: 18),
+                content.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 20),
+                content.trailingAnchor.constraint(lessThanOrEqualTo: holder.trailingAnchor, constant: -20),
+                content.bottomAnchor.constraint(lessThanOrEqualTo: holder.bottomAnchor, constant: -18),
+            ])
+            item.view = holder
+            tabs.addTabViewItem(item)
+        }
+        tabs.translatesAutoresizingMaskIntoConstraints = false
+        window.contentView?.addSubview(tabs)
+        guard let content = window.contentView else { return }
+        NSLayoutConstraint.activate([
+            tabs.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
+            tabs.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            tabs.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            tabs.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+            tabs.heightAnchor.constraint(greaterThanOrEqualToConstant: 420),
+        ])
+    }
+
+    private func section(_ title: String) -> NSTextField {
+        let label = UI.label(title, size: 13, weight: .semibold)
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return label
+    }
+
+    private func generalTab() -> NSView {
+        configureCheckbox(scriptsBox, "Let agents run shell commands and AppleScript", #selector(toggleScripts))
+        configureCheckbox(loginBox, "Open Baymac when I log in", #selector(toggleLogin))
+        loginBox.isHidden = !LoginItem.isAvailable
+        for row in [accessibilityRow, screenRow] {
+            row.orientation = .horizontal
+            row.spacing = 8
+        }
+        updateButton.bezelStyle = .rounded
+        updateButton.title = "Check for Updates"
+        updateButton.target = self
+        updateButton.action = #selector(checkUpdates)
+
+        return UI.column([
+            section("Permissions"),
+            accessibilityRow.fixedWidth(Self.width),
+            UI.paragraph("Read what's in each app's window, click and type.", width: Self.width - 26, size: 11.5).indented(26),
+            screenRow.fixedWidth(Self.width),
+            UI.paragraph("Take screenshots. Optional: most work runs on Accessibility alone.", width: Self.width - 26, size: 11.5).indented(26),
+            UI.separator().fixedWidth(Self.width),
+            section("Agents"),
+            scriptsBox,
+            UI.paragraph("Adds run_shell and run_applescript. Turn it off to limit agents to what they can do on screen.",
+                         width: Self.width - 20, size: 11.5).indented(20),
+            loginBox,
+            UI.separator().fixedWidth(Self.width),
+            UI.row([
+                UI.column([UI.label("Baymac \(ReleaseUpdates.versionLabel())", weight: .medium), updateLabel], spacing: 2),
+                NSView(), updateButton,
+            ]).fixedWidth(Self.width),
+        ], spacing: 10)
+    }
+
+    private func connectTab() -> NSView {
+        serverButton.bezelStyle = .rounded
+        serverButton.target = self
+        serverButton.action = #selector(toggleServer)
+        serverDot.setContentHuggingPriority(.required, for: .horizontal)
+
+        portField.stringValue = "\(Settings.shared.port)"
+        portField.alignment = .center
+        portField.translatesAutoresizingMaskIntoConstraints = false
+        portField.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        portField.target = self
+        portField.action = #selector(applyPort)
+        portField.cell?.sendsActionOnEndEditing = true
+        configureCheckbox(networkBox, "Let devices on my network connect", #selector(toggleNetwork))
+
+        showTokenButton.bezelStyle = .rounded
+        showTokenButton.target = self
+        showTokenButton.action = #selector(toggleTokenVisible)
+        clientPopup.addItems(withTitles: Connection.Client.allCases.map(\.rawValue))
+        clientPopup.target = self
+        clientPopup.action = #selector(refresh)
+        placePopup.target = self
+        placePopup.action = #selector(refresh)
+        for popup in [clientPopup, placePopup] {   // size to their titles; the spacer takes the slack
+            popup.setContentHuggingPriority(.required, for: .horizontal)
+            popup.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        snippetField.maximumNumberOfLines = 8
+
+        let labelWidth: CGFloat = 86
+        func addressRow(_ title: String, _ field: NSTextField, _ action: Selector) -> NSView {
+            UI.row([UI.label(title, size: 12, color: .secondaryLabelColor).fixedWidth(labelWidth), field, NSView(),
+                    UI.button("Copy", self, action)]).fixedWidth(Self.width)
+        }
+        networkRow = addressRow("Your network", networkAddress, #selector(copyNetworkAddress))
+        remoteRow = addressRow("Anywhere", remoteAddress, #selector(copyRemoteAddress))
+
+        connectDetails = UI.column([
+            section("Address"),
+            addressRow("This Mac", localAddress, #selector(copyLocalAddress)),
+            networkRow,
+            remoteRow,
+            UI.row([UI.label("Token", size: 12, color: .secondaryLabelColor).fixedWidth(labelWidth), tokenField, NSView(),
+                    showTokenButton, UI.button("Copy", self, #selector(copyToken))]).fixedWidth(Self.width),
+            UI.separator().fixedWidth(Self.width),
+            section("Add Baymac to an agent"),
+            UI.row([clientPopup, UI.label("on", color: .secondaryLabelColor), placePopup, NSView(),
+                    UI.button("Copy", self, #selector(copySnippet))]).fixedWidth(Self.width),
+            UI.card(snippetField, tint: .labelColor),
+            UI.row([UI.paragraph("Anyone with the address and token can control this Mac.", width: 320, size: 11.5), NSView(),
+                    UI.button("New Token…", self, #selector(regenerateToken))]).fixedWidth(Self.width),
+        ], spacing: 10)
+
+        return UI.column([
+            UI.row([serverDot, serverStatus, NSView(), serverButton]).fixedWidth(Self.width),
+            UI.row([UI.label("Port", size: 12, color: .secondaryLabelColor), portField, NSView().fixedWidth(12), networkBox]),
+            UI.separator().fixedWidth(Self.width),
+            connectDetails,
+        ], spacing: 10)
+    }
+
+    private func remoteTab() -> NSView {
+        tunnelButton.bezelStyle = .rounded
+        tunnelButton.target = self
+        tunnelButton.action = #selector(toggleTunnel)
+        tunnelDot.setContentHuggingPriority(.required, for: .horizontal)
+
+        quickRadio.setButtonType(.radio)
+        quickRadio.title = "Free Cloudflare tunnel"
+        quickRadio.target = self
+        quickRadio.action = #selector(chooseQuick)
+        customRadio.setButtonType(.radio)
+        customRadio.title = "My own Cloudflare tunnel"
+        customRadio.target = self
+        customRadio.action = #selector(chooseCustom)
+
+        hostnameField.placeholderString = "mac.example.com"
+        hostnameField.stringValue = Tunnel.shared.customHostname
+        tunnelTokenField.placeholderString = "Tunnel token, or its whole install command"
+        tunnelTokenField.stringValue = Tunnel.shared.customToken
+        for field in [hostnameField, tunnelTokenField] as [NSTextField] {
+            field.translatesAutoresizingMaskIntoConstraints = false
+            field.widthAnchor.constraint(equalToConstant: 320).isActive = true
+            field.delegate = self
+        }
+        customFields.orientation = .vertical
+        customFields.alignment = .leading
+        customFields.spacing = 8
+        for view in [
+            UI.row([UI.label("Hostname", size: 12, color: .secondaryLabelColor).fixedWidth(90), hostnameField]),
+            UI.row([UI.label("Token", size: 12, color: .secondaryLabelColor).fixedWidth(90), tunnelTokenField]),
+            UI.paragraph("In Cloudflare Zero Trust › Networks › Tunnels, create a tunnel. Give it a public hostname whose service is "
+                + "http://localhost:\(Settings.shared.port), then copy the token from the install command.",
+                width: Self.width - 22, size: 11.5),
+        ] { customFields.addArrangedSubview(view) }
+
+        return UI.column([
+            UI.row([tunnelDot, tunnelStatus, NSView(), tunnelButton]).fixedWidth(Self.width),
+            customHint,
+            UI.paragraph("Gives Baymac a public address, so agents in the cloud or on other computers can reach this Mac. "
+                + "They still need the token.", width: Self.width),
+            UI.separator().fixedWidth(Self.width),
+            section("Tunnel"),
+            quickRadio,
+            UI.paragraph("No account needed. The address changes every time it starts.", width: Self.width - 22, size: 11.5)
+                .indented(22),
+            customRadio,
+            UI.paragraph("Uses your domain, so the address stays the same.", width: Self.width - 22, size: 11.5).indented(22),
+            customFields.indented(22),
+            UI.callout("exclamationmark.shield", "While it's on, anyone with the address and token can see and control this Mac. "
+                + "Turn it off when you're done, and make a new token if the token leaks.", tint: .systemOrange, width: Self.width),
+        ], spacing: 10)
+    }
+
+    private func configureCheckbox(_ box: NSButton, _ title: String, _ action: Selector) {
+        box.setButtonType(.switch)
+        box.title = title
+        box.target = self
+        box.action = action
+    }
+
+    // MARK: Refresh
+
+    @objc private func refresh() {
+        let settings = Settings.shared
+        let tunnel = Tunnel.shared
+
+        // General
+        scriptsBox.state = settings.allowScripts ? .on : .off
+        loginBox.state = LoginItem.isEnabled ? .on : .off
+        let accessibility = Permissions.accessibility
+        let screen = Permissions.screenRecording
+        fill(accessibilityRow, [UI.status(accessibility, accessibility ? "Accessibility is on" : "Accessibility is off"), NSView(),
+                                accessibility ? nil : UI.button("Allow…", self, #selector(grantAccessibility))])
+        fill(screenRow, [UI.status(screen, screen ? "Screen Recording is on" : "Screen Recording is off"), NSView(),
+                         screen ? nil : Permissions.awaitingScreenRestart
+                            ? UI.button("Reopen Baymac", app, #selector(AppController.reopen))
+                            : UI.button("Allow…", self, #selector(grantScreen))])
+        updateLabel.stringValue = app.updateStatus == .unavailable ? "Builds from source don't update themselves." : app.updateStatus.label
+        updateButton.isHidden = app.updateStatus == .unavailable
+        updateButton.isEnabled = !app.updateStatus.isBusy
+
+        // Connect
+        let on = settings.serverOn
+        serverStatus.stringValue = app.serverSummary
+        serverDot.image = dotImage(on ? .systemGreen : .tertiaryLabelColor)
+        serverButton.title = on ? "Turn Off" : "Turn On"
+        if window.firstResponder != portField.currentEditor() { portField.stringValue = "\(settings.port)" }
+        networkBox.state = settings.allowNetwork ? .on : .off
+        connectDetails.isHidden = !on
+        localAddress.stringValue = Connection.endpoint(.local) ?? ""
+        networkAddress.stringValue = Connection.endpoint(.network) ?? ""
+        networkRow.isHidden = Connection.endpoint(.network) == nil
+        remoteAddress.stringValue = Connection.endpoint(.remote) ?? ""
+        remoteRow.isHidden = Connection.endpoint(.remote) == nil
+        tokenField.stringValue = tokenVisible ? settings.token : String(settings.token.prefix(6)) + String(repeating: "•", count: 20)
+        showTokenButton.title = tokenVisible ? "Hide" : "Show"
+
+        // Only places that work right now; the choice survives refreshes.
+        let places = Connection.Place.allCases.filter { Connection.endpoint($0) != nil }
+        let chosen = placePopup.selectedItem?.representedObject as? String
+        placePopup.removeAllItems()
+        for place in places {
+            placePopup.addItem(withTitle: place == .local ? "this Mac" : place == .network ? "my network" : "any computer")
+            placePopup.lastItem?.representedObject = place.rawValue
+        }
+        if let index = places.firstIndex(where: { $0.rawValue == chosen }) { placePopup.selectItem(at: index) }
+        let place = places.first(where: { $0.rawValue == placePopup.selectedItem?.representedObject as? String }) ?? .local
+        let clients = Connection.Client.allCases
+        let client = clients[max(0, min(clientPopup.indexOfSelectedItem, clients.count - 1))]
+        snippetField.stringValue = Connection.snippet(client, place: place) ?? ""
+
+        // Remote
+        tunnelStatus.stringValue = tunnel.state == .off ? "Remote access is off" : app.tunnelSummary.cell(limit: 70)
+        let color: NSColor
+        switch tunnel.state {
+        case .running: color = .systemGreen
+        case .off: color = .tertiaryLabelColor
+        case .failed: color = .systemOrange
+        default: color = .systemYellow
+        }
+        tunnelDot.image = dotImage(color)
+        quickRadio.state = tunnel.mode == .quick ? .on : .off
+        customRadio.state = tunnel.mode == .custom ? .on : .off
+        customFields.isHidden = tunnel.mode != .custom
+        let needsSetup = tunnel.mode == .custom && !tunnel.isCustomConfigured
+        customHint.stringValue = needsSetup ? "Fill in your tunnel's hostname and token below to turn it on." : ""
+        customHint.isHidden = !needsSetup || tunnel.state.isActive
+        tunnelButton.title = tunnel.state.isActive ? "Turn Off" : "Turn On"
+        tunnelButton.isEnabled = tunnel.state.isActive || !needsSetup
+    }
+
+    private func fill(_ row: NSStackView, _ views: [NSView?]) {
+        row.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        views.compactMap { $0 }.forEach(row.addArrangedSubview)
+    }
+
+    private func dotImage(_ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+            return true
+        }
+    }
+
+    // MARK: Actions
+
+    @objc private func toggleServer() { Settings.shared.serverOn ? app.stopServer() : app.startServer() }
+
+    @objc private func applyPort() {
+        guard let port = Int(portField.stringValue.trimmingCharacters(in: .whitespaces)), (1024...65535).contains(port) else {
+            NSSound.beep()
+            portField.stringValue = "\(Settings.shared.port)"
+            return
+        }
+        guard port != Settings.shared.port else { return }
+        Settings.shared.port = port
+        app.restartServer()
+    }
+
+    @objc private func toggleNetwork() {
+        Settings.shared.allowNetwork = networkBox.state == .on
+        app.restartServer()
+    }
+
+    @objc private func toggleScripts() {
+        Settings.shared.allowScripts = scriptsBox.state == .on
+        refresh()
+    }
+
+    @objc private func toggleLogin() {
+        LoginItem.set(loginBox.state == .on)
+        refresh()
+    }
+
+    @objc private func checkUpdates() { app.checkForUpdatesNow() }
+
+    private func copy(_ text: String) {
+        guard !text.isEmpty else { return NSSound.beep() }
+        Connection.copy(text)
+        app.flashCopied()
+    }
+
+    @objc private func copyLocalAddress() { copy(localAddress.stringValue) }
+    @objc private func copyNetworkAddress() { copy(networkAddress.stringValue) }
+    @objc private func copyRemoteAddress() { copy(remoteAddress.stringValue) }
+    @objc private func copyToken() { copy(Settings.shared.token) }
+    @objc private func copySnippet() { copy(snippetField.stringValue) }
+
+    @objc private func toggleTokenVisible() {
+        tokenVisible.toggle()
+        refresh()
+    }
+
+    @objc private func regenerateToken() {
+        let alert = NSAlert()
+        alert.messageText = "Make a new token?"
+        alert.informativeText = "Agents using the current token stop working until you give them the new one."
+        alert.addButton(withTitle: "New Token")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            self.app.regenerateToken()
+            self.refresh()
+        }
+    }
+
+    @objc private func chooseQuick() { app.switchTunnel(to: .quick) }
+
+    @objc private func chooseCustom() {
+        saveCustomFields()
+        if Tunnel.shared.isCustomConfigured {
+            app.switchTunnel(to: .custom)
+        } else {
+            Tunnel.shared.mode = .custom
+            refresh()
+            window.makeFirstResponder(hostnameField.stringValue.isEmpty ? hostnameField : tunnelTokenField)
+        }
+    }
+
+    /// The tunnel fields save as you type; a running tunnel picks them up next time it starts.
+    func controlTextDidChange(_ notification: Notification) {
+        Tunnel.shared.customHostname = hostnameField.stringValue
+        Tunnel.shared.customToken = tunnelTokenField.stringValue
+        refresh()
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        saveCustomFields()
+    }
+
+    private func saveCustomFields() {
+        Tunnel.shared.customHostname = hostnameField.stringValue
+        Tunnel.shared.customToken = tunnelTokenField.stringValue
+        hostnameField.stringValue = Tunnel.shared.customHostname
+        tunnelTokenField.stringValue = Tunnel.shared.customToken
+    }
+
+    @objc private func toggleTunnel() {
+        if Tunnel.shared.state.isActive {
+            app.stopTunnel()
+        } else {
+            if Tunnel.shared.mode == .custom { saveCustomFields() }
+            app.startTunnel()
+        }
+    }
+
+    @objc private func grantAccessibility() { Permissions.requestAccessibility() }
+    @objc private func grantScreen() { Permissions.requestScreenRecording(); refresh() }
+}
+
+extension NSView {
+    func fixedWidth(_ width: CGFloat) -> NSView {
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: width).isActive = true
+        return self
+    }
+
+    func indented(_ amount: CGFloat) -> NSView {
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.widthAnchor.constraint(equalToConstant: amount).isActive = true
+        let row = NSStackView(views: [spacer, self])
+        row.orientation = .horizontal
+        row.alignment = .top
+        row.spacing = 0
+        return row
+    }
+}

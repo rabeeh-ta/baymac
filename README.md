@@ -1,0 +1,71 @@
+<p align="center">
+  <img src="assets/logo.png" width="96" alt="Baymac" />
+</p>
+
+<h1 align="center">Baymac</h1>
+
+<p align="center">Let your AI agents use your Mac the way you do.</p>
+
+Baymac is a macOS menu bar app that runs an MCP server on your Mac. Any agent that speaks MCP (Claude Code, Codex, Cursor, VS Code, Claude.ai, ChatGPT) can read what's on screen, click, type, scroll and take screenshots, in any app. It reads each window's accessibility tree, so agents see buttons and text fields by name instead of guessing from pixels, and it falls back to screenshots when they need to look. The download is under **1 MB**: native Swift, no dependencies.
+
+**[Download Baymac.dmg](https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg)** · macOS 11+, Apple silicon and Intel
+
+## Use it
+
+1. Open the DMG and double-click Baymac. It moves itself to Applications.
+2. Follow the setup guide: allow **Accessibility** (read and control apps) and, optionally, **Screen Recording** (screenshots).
+3. Click the robot in the menu bar, choose **Connect an Agent** and copy the setup for your agent.
+
+For Claude Code that's one command:
+
+```sh
+claude mcp add --scope user --transport http baymac http://127.0.0.1:47823/mcp \
+  --header "Authorization: Bearer <your token>"
+```
+
+The menu bar shows whether Baymac is on, which agents are connected and what they did recently. The robot glances sideways while an agent is acting.
+
+## Reach it from elsewhere
+
+- **This Mac**: `http://127.0.0.1:47823/mcp`, the default.
+- **Your network**: turn on *Let devices on my network connect* in Settings › Connect.
+- **Anywhere**: turn on **Remote Access**. Baymac starts a free Cloudflare quick tunnel and gives you a public `https://…trycloudflare.com/mcp` address, or uses your own Cloudflare tunnel and hostname. That's what Claude.ai and ChatGPT need.
+
+Every request needs the token. Anyone with the address and token can control your Mac, so treat the token like a password; **New Token…** in Settings revokes the old one.
+
+## Tools
+
+| | |
+|---|---|
+| See | `get_ui_state`, `find_elements`, `get_element`, `screenshot`, `zoom`, `list_apps` |
+| Act | `click`, `type_text`, `press_key`, `set_value`, `perform_action`, `scroll`, `drag`, `mouse_move` |
+| Apps and system | `open_app`, `open_url`, `read_clipboard`, `write_clipboard`, `wait`, `batch` |
+| Optional | `run_shell`, `run_applescript` (turn off in Settings › General) |
+
+<details>
+<summary>macOS says it can't verify Baymac</summary>
+
+Baymac isn't notarized yet. Click **Done**, open **System Settings → Privacy & Security**, scroll to **Security** and click **Open Anyway** next to Baymac. You only do this once. If the button is missing, double-click Baymac in the DMG again first.
+
+</details>
+
+<details>
+<summary>Privacy</summary>
+
+Baymac has no account and no analytics. The only request it makes on its own is a check of this repo's GitHub releases every six hours, so it can install updates. It answers only requests that carry your token, and it listens only on this Mac until you allow your network or turn on Remote Access. Remote Access sends traffic through Cloudflare. Baymac downloads Cloudflare's `cloudflared` the first time you use it and checks that Cloudflare signed it.
+
+</details>
+
+## Build
+
+```sh
+./build.sh --run              # build and open
+./package-dmg.sh              # universal build → dist/Baymac.dmg
+./make-signing-certificate.sh # one-time: create the Baymac Self-Signed certificate
+```
+
+Needs Apple's Command Line Tools (and Python 3.10+ for the DMG). Builds sign with the **Baymac Self-Signed** certificate when it's in your keychain, so macOS keeps Baymac's permissions across rebuilds and updates; set `BAYMAC_SIGN_IDENTITY` to use a different identity. Pushes to `master` build the DMG and publish a GitHub release, which installed copies pick up and install as an update. The release workflow signs with the `BAYMAC_SIGNING_CERTIFICATE` and `BAYMAC_SIGNING_CERTIFICATE_PASSWORD` secrets and fails without them; `make-signing-certificate.sh` prints the commands to set them.
+
+## License
+
+[MIT](LICENSE)

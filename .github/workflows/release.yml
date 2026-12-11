@@ -1,0 +1,61 @@
+name: Release Baymac
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: baymac-master-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Every release signs with the same certificate, so macOS keeps Baymac's permissions across updates.
+      - name: Install signing certificate
+        env:
+          CERTIFICATE: ${{ secrets.BAYMAC_SIGNING_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.BAYMAC_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          if [[ -z "$CERTIFICATE" || -z "$CERTIFICATE_PASSWORD" ]]; then
+            echo "::error::Add the BAYMAC_SIGNING_CERTIFICATE secrets (see make-signing-certificate.sh). Without them, every update asks for permissions again."
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -base64 24)"
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/baymac-signing.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/baymac-signing.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/baymac-signing.p12"
+      - name: Build and verify universal DMG
+        env:
+          BAYMAC_RELEASE_BUILD: ${{ github.run_number }}
+          BAYMAC_RELEASE_REPOSITORY: ${{ github.repository }}
+        run: ./package-dmg.sh
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-$GITHUB_RUN_NUMBER-$GITHUB_SHA"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+          else
+            gh release create "$tag" dist/Baymac.dmg --target "$GITHUB_SHA" \
+              --title "Baymac ${GITHUB_SHA:0:8}" --latest \
+              --notes "Universal build for macOS 11+. This build is not notarized. If macOS says Apple could not verify Baymac, open System Settings → Privacy & Security, scroll down to Security and click Open Anyway."
+          fi
