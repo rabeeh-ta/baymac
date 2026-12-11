@@ -18,6 +18,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var shownClientKeys: [String] = []
     private var flashTimer: Timer?
     private var busyCount = 0
+    /// When the last tool call finished. The green dot shows while tools run and for a moment after,
+    /// so even a call that takes a few milliseconds is visible.
+    private var lastUse = Date.distantPast
+    private var inUseTimer: Timer?
+    private static let inUseLinger: TimeInterval = 1.5
+    private lazy var inUseDot: NSView = {
+        let dot = NSView()
+        dot.wantsLayer = true
+        dot.layer?.backgroundColor = NSColor.systemGreen.cgColor
+        dot.layer?.cornerRadius = 3.5
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        dot.isHidden = true
+        return dot
+    }()
 
     private(set) var serverState: HTTPServer.State = .stopped
     private(set) var activity: [Activity] = []
@@ -72,6 +86,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mcp.onBusy = { [weak self] busy in
             guard let self else { return }
             self.busyCount = max(0, self.busyCount + (busy ? 1 : -1))
+            if !busy {
+                self.lastUse = Date()
+                self.inUseTimer?.invalidate()
+                self.inUseTimer = Timer.scheduledTimer(withTimeInterval: Self.inUseLinger + 0.1, repeats: false) { [weak self] _ in
+                    self?.updateIcon()
+                }
+            }
             self.updateIcon()
         }
 
@@ -213,13 +234,27 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var idleGlyph = Self.glyph("MenuBarIcon", fallback: "desktopcomputer")
     private lazy var busyGlyph = Self.glyph("MenuBarIconBusy", fallback: "cursorarrow.rays")
 
-    /// The robot; it looks aside while an agent is acting, and dims while Baymac is off.
+    /// An agent is acting now or did a moment ago.
+    private var inUse: Bool { busyCount > 0 || Date().timeIntervalSince(lastUse) < Self.inUseLinger }
+
+    /// The robot; it looks aside and shows a green dot while an agent is using the Mac, and dims while Baymac is off.
     private func updateIcon() {
         guard let button = status.button else { return }
-        button.image = busyCount > 0 ? busyGlyph : idleGlyph
+        if inUseDot.superview == nil {
+            // A view over the template glyph: a template image can't carry a colour of its own.
+            button.addSubview(inUseDot)
+            NSLayoutConstraint.activate([
+                inUseDot.widthAnchor.constraint(equalToConstant: 7),
+                inUseDot.heightAnchor.constraint(equalToConstant: 7),
+                inUseDot.centerXAnchor.constraint(equalTo: button.centerXAnchor, constant: 7),
+                inUseDot.centerYAnchor.constraint(equalTo: button.centerYAnchor, constant: 5),
+            ])
+        }
+        inUseDot.isHidden = !inUse
+        button.image = inUse ? busyGlyph : idleGlyph
         button.appearsDisabled = !settings.serverOn
         if button.image == nil { button.title = "B" }
-        var tip = settings.serverOn ? "Baymac is on" : "Baymac is off"
+        var tip = inUse ? "An agent is using this Mac" : settings.serverOn ? "Baymac is on" : "Baymac is off"
         if case .running = tunnel.state { tip += " · remote access on" }
         button.toolTip = tip
     }
