@@ -188,8 +188,11 @@ final class Screen {
         } catch {
             throw ToolError("Couldn't run screencapture: \(error.localizedDescription)")
         }
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        // Read the file into memory and decode it now: the image is otherwise decoded lazily, after the
+        // deferred removal above has deleted the file, and comes out black.
+        guard let data = try? Data(contentsOf: file),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
             throw ToolError("The screenshot failed. Baymac may need Screen Recording permission.")
         }
         return image
