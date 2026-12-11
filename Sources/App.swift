@@ -18,16 +18,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var shownClientKeys: [String] = []
     private var flashTimer: Timer?
     private var busyCount = 0
-    /// When the last tool call finished. The green dot shows while tools run and for a moment after,
-    /// so even a call that takes a few milliseconds is visible.
+    /// When the last tool call finished. The green dot shows while tools run and stays on through the
+    /// pauses between an agent's steps; it goes off once the agent has been quiet for a while.
     private var lastUse = Date.distantPast
     private var inUseTimer: Timer?
-    private static let inUseLinger: TimeInterval = 1.5
+    private static let inUseLinger: TimeInterval = 15
     private lazy var inUseDot: NSView = {
         let dot = NSView()
         dot.wantsLayer = true
         dot.layer?.backgroundColor = NSColor.systemGreen.cgColor
-        dot.layer?.cornerRadius = 3.5
+        dot.layer?.cornerRadius = 4.5
         dot.translatesAutoresizingMaskIntoConstraints = false
         dot.isHidden = true
         return dot
@@ -244,9 +244,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // A view over the template glyph: a template image can't carry a colour of its own.
             button.addSubview(inUseDot)
             NSLayoutConstraint.activate([
-                inUseDot.widthAnchor.constraint(equalToConstant: 7),
-                inUseDot.heightAnchor.constraint(equalToConstant: 7),
-                inUseDot.centerXAnchor.constraint(equalTo: button.centerXAnchor, constant: 7),
+                inUseDot.widthAnchor.constraint(equalToConstant: 9),
+                inUseDot.heightAnchor.constraint(equalToConstant: 9),
+                inUseDot.centerXAnchor.constraint(equalTo: button.centerXAnchor, constant: 8),
                 inUseDot.centerYAnchor.constraint(equalTo: button.centerYAnchor, constant: 5),
             ])
         }
