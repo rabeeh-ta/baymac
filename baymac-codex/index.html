@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#d4eaff">
+  <title>Baymac — Give your AI agents hands on your Mac</title>
+  <meta name="description" content="Baymac is an open-source Mac menu bar app that lets AI agents see your screen, click, type and scroll using MCP. Free for macOS 11 and up.">
+  <link rel="icon" href="assets/icon.png">
+  <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="shared.js" defer></script>
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="apple" viewBox="0 0 24 24"><path d="M17.08 0c.12 1.4-.46 2.8-1.27 3.83-.91 1.12-2.42 1.97-3.88 1.85-.18-1.38.54-2.84 1.31-3.73C14.13.91 15.7.1 17.08 0ZM21.9 17.58c-.38.89-.56 1.29-1.04 2.06-1.33 2.02-3.17 4.56-5.43 4.1-1.11-.24-1.85-.81-3.27-.8-1.42.01-2.31.63-3.39.81-2.13.36-3.8-1.81-5.12-3.83C.1 14.48.88 6.32 6.8 5.93c1.46-.1 2.84.7 3.74.9.99.24 2.93-1.02 5.13-1.02 2.09 0 4.05.74 5.32 2.42-4.6 2.78-3.82 7.69.91 9.35Z"/></symbol>
+    <symbol id="github" viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.23.49-2.7-1.08-2.7-1.08-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.82 1.23.82.72 1.23 1.87.88 2.33.67.07-.52.28-.88.51-1.08-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.56 7.56 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></symbol>
+    <symbol id="star" viewBox="0 0 20 20"><path d="m10 .8 2.9 5.8 6.4.9-4.7 4.5 1.1 6.4-5.7-3-5.7 3L5.4 12 .7 7.5l6.4-.9Z"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="pointer" viewBox="0 0 36 36"><path d="M2 4Q1 1 4 2L32 14Q35 15.5 32 17L20 20 17 32Q15.5 35 14 32Z" stroke="white" stroke-width="2.2"/></symbol>
+    <symbol id="robot" viewBox="0 0 42 36"><path fill-rule="evenodd" d="M22.5 9h5Q37 9 37 19v6q0 10-10 10H15Q5 35 5 25v-6Q5 9 15 9h4.5V5h-4a3 3 0 1 1 0-3h5.4q1.6 0 1.6 1.6ZM14 20v4a2 2 0 0 0 4 0v-4a2 2 0 0 0-4 0Zm10 0v4a2 2 0 0 0 4 0v-4a2 2 0 0 0-4 0ZM3.5 17Q0 17 0 20.5v3Q0 27 3.5 27Zm35 0q3.5 0 3.5 3.5v3q0 3.5-3.5 3.5Z"/></symbol>
+  </svg>
+  <header>
+    <a href="#home" class="brand"><img src="assets/icon.png" width="48" height="48" alt="">Baymac</a>
+    <nav aria-label="Main">
+      <a href="features.html">Features</a>
+      <a href="https://github.com/rabeeh-ta/baymac/releases" data-releases>Releases</a>
+      <button class="motion" type="button" aria-label="Animations" aria-pressed="true">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M5 4h3v12H5zm7 0h3v12h-3z"/><path class="play" d="M6 3v14l11-7z"/></svg>
+        <span>Enable motion</span>
+      </button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" id="home" aria-labelledby="title">
+      <div class="sky"></div>
+      <div class="intro">
+        <h1 id="title">Give your AI<br>agents <em>hands.<svg viewBox="0 0 300 23" aria-hidden="true"><path d="M5 18 Q115 -4 295 12 Q157 8 5 22Z"/></svg></em></h1>
+        <p>Baymac lets your AI agents see your screen, click, type, and scroll on your Mac, just like you do.</p>
+        <div class="actions">
+          <a class="button dark" href="https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg"><svg><use href="#apple"/></svg>Download for Mac</a>
+          <a class="button glass" href="https://github.com/rabeeh-ta/baymac"><svg><use href="#github"/></svg>Star on GitHub<span class="stars" hidden><svg><use href="#star"/></svg><span></span></span></a>
+        </div>
+        <div class="requirements">macOS 11+ <b>·</b> Apple silicon &amp; Intel <b>·</b> <a data-releases href="https://github.com/rabeeh-ta/baymac/releases"><span id="version">Releases</span></a></div>
+      </div>
+      <div class="portrait" aria-hidden="true">
+        <div class="mascot">
+          <div class="pose">
+            <img class="wave" src="assets/baymac.webp" width="1254" height="1254" fetchpriority="high" alt="">
+            <svg class="hello" viewBox="0 0 100 110"><path d="M16 58Q12 35 19 10M42 68Q50 44 72 23M62 88Q76 80 93 78"/></svg>
+          </div>
+          <div class="tag claude"><svg><use href="#pointer"/></svg><img src="assets/claude.svg" alt="">Claude</div>
+          <div class="tag codex"><svg><use href="#pointer"/></svg><img src="assets/codex.svg" alt="">Codex</div>
+        </div>
+      </div>
+      <a class="explore" href="#connect"><span><svg><use href="#down"/></svg></span> Scroll to explore</a>
+    </section>
+
+    <section id="connect" aria-label="How Baymac works">
+      <div id="demo"></div>
+      <div class="stage">
+        <div class="connect-copy">
+          <h2>Connect your <em>agent.</em></h2>
+          <p>Open Baymac’s Settings, choose Connect, then copy the MCP setup into your agent.</p>
+          <div class="agents" role="group" aria-label="Choose an example agent for the demo">
+            <button aria-pressed="false"><img src="assets/instinct.png" alt="">Instinct</button>
+            <button aria-pressed="false"><img src="assets/muse.svg" alt="">Muse</button>
+            <button aria-pressed="true"><img src="assets/claude.svg" alt="">Claude</button>
+            <button aria-pressed="false"><img src="assets/codex.svg" alt="">Codex</button>
+            <button aria-pressed="false"><img src="assets/hark.svg" alt="">Hark</button>
+            <svg class="wires" aria-hidden="true"></svg>
+          </div>
+        </div>
+        <div class="demo-copy">
+          <h2>Watch <em id="agent">Claude</em> use your Mac.</h2>
+          <p>“Open Notes and make a packing list for a weekend trip.”</p>
+        </div>
+        <figure class="computer" aria-label="Baymac demo showing an agent clicking Notes in the Dock and typing a packing list on a MacBook.">
+          <img class="peek" alt="" src="assets/peek.webp" width="720" height="480">
+          <div class="lid" aria-hidden="true">
+            <div class="display">
+              <div class="macbar"><svg><use href="#apple"/></svg><strong id="app">Finder</strong> File　 Edit　 View　 Window　 Help
+                <span></span><svg><use href="#robot"/></svg><i></i> Sat 9:41 AM</div>
+              <div class="notch"></div>
+              <div class="notes">
+                <div class="sidebar"><div class="controls"></div><b>iCloud</b><div>▱　Notes</div><small>▱　Travel</small></div>
+                <div class="paper"><div class="toolbar">▧　　 Aa　　 ☷　　 ◫　　⌕</div>
+                  <strong id="subject"></strong><div id="items"></div>
+                </div>
+              </div>
+              <div class="dock"><i class="finder"></i><i class="safari"></i><i class="messages"></i><i class="mail"></i><i class="calendar">12</i><i class="notes-icon"></i><i class="photos"></i><i class="music">♫</i><img src="assets/icon.png" alt=""></div>
+              <div class="mouse"><svg><use href="#pointer"/></svg><span>Baymac</span></div>
+            </div>
+          </div>
+          <div class="base"></div>
+        </figure>
+        <a class="watch button dark" href="#demo">See it in action <svg><use href="#down"/></svg></a>
+        <div class="finish">
+          <button class="replay button glass"><svg viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1.2 7M4 4v6h6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Replay</button>
+          <a class="button dark" href="https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg"><svg><use href="#apple"/></svg>Download for Mac</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <dialog aria-labelledby="release-title">
+    <button class="close" aria-label="Close releases">×</button>
+    <h2 id="release-title">Releases</h2>
+    <p>Universal DMG for macOS 11 and later.</p>
+    <ul id="builds"><li><a href="https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg">Download latest build ↓</a></li></ul>
+    <a class="external" href="https://github.com/rabeeh-ta/baymac/releases">All releases on GitHub <svg><use href="#down"/></svg></a>
+    <details><summary>Opening Baymac for the first time</summary>
+      <p>Open the DMG and double-click Baymac. The app isn’t notarized yet. If macOS can’t verify it, review the <a href="https://github.com/rabeeh-ta/baymac#use-it">installation guide</a> before continuing.</p>
+    </details>
+  </dialog>
+</body>
+</html>

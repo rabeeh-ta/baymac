@@ -44,6 +44,15 @@ enum UI {
         return button
     }
 
+    static func confirmCopy(_ button: NSButton) {
+        let original = button.title
+        guard original != "Copied" else { return }
+        button.title = "Copied"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak button] in
+            button?.title = original
+        }
+    }
+
     static func checkbox(_ title: String, _ target: AnyObject, _ action: Selector, on: Bool) -> NSButton {
         let box = NSButton(checkboxWithTitle: title, target: target, action: action)
         box.state = on ? .on : .off
@@ -185,5 +194,38 @@ final class PageDots: NSView {
             (index == current ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.2)).setFill()
             NSBezierPath(ovalIn: NSRect(x: CGFloat(index) * 14 + 1, y: bounds.midY - 3, width: 6, height: 6)).fill()
         }
+    }
+}
+
+/// Uses the same mascot as the landing page, with a native gradient in both appearances.
+final class WelcomeBanner: NSView {
+    private let mascot = Bundle.main.url(forResource: "Welcome", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
+
+    init(width: CGFloat) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: width).isActive = true
+        heightAnchor.constraint(equalToConstant: 144).isActive = true
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: 18, yRadius: 18)
+        shape.addClip()
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let start = dark ? NSColor(srgbRed: 0.08, green: 0.16, blue: 0.32, alpha: 1)
+                         : NSColor(srgbRed: 0.91, green: 0.96, blue: 1, alpha: 1)
+        NSGradient(starting: start, ending: .systemBlue.withAlphaComponent(0.44))?.draw(in: bounds, angle: 10)
+        mascot?.draw(in: NSRect(x: bounds.maxX - 191, y: -28, width: 163, height: 163))
+        let font = NSFont.systemFont(ofSize: 29, weight: .bold)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
+        ("Give your AI" as NSString).draw(at: NSPoint(x: 26, y: 71), withAttributes: attrs)
+        ("agents " as NSString).draw(at: NSPoint(x: 26, y: 38), withAttributes: attrs)
+        let offset = ("agents " as NSString).size(withAttributes: attrs).width
+        ("hands." as NSString).draw(at: NSPoint(x: 26 + offset, y: 38), withAttributes: [
+            .font: font, .foregroundColor: dark ? NSColor.systemTeal : NSColor.systemBlue,
+        ])
     }
 }

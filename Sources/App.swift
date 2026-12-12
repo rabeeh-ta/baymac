@@ -16,6 +16,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let menu = NSMenu()
     private var menuTimer: Timer?
     private var shownClientKeys: [String] = []
+    private var shownActivityDate: Date?
+    private var shownSummary = ""
     private var flashTimer: Timer?
     private var busyCount = 0
     /// When the last tool call finished. The green dot shows while tools run and stays on through the
@@ -286,208 +288,82 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshOpenMenu() {
-        let keys = mcp.activeClients().map(\.key)
-        if keys != shownClientKeys {
+        let clients = mcp.activeClients()
+        if clients.map(\.key) != shownClientKeys || serverSummary != shownSummary {
             buildMenu()
             return
         }
-        for item in menu.items where item.representedObject is String {
-            if let key = item.representedObject as? String, let client = mcp.activeClients().first(where: { $0.key == key }) {
+        for item in menu.items {
+            if let key = item.representedObject as? String, let client = clients.first(where: { $0.key == key }) {
                 item.attributedTitle = clientTitle(client)
             }
+        }
+        if shownActivityDate != activity.first?.date, let history = menu.item(withTag: 1) {
+            history.submenu = activityMenu()
+            shownActivityDate = activity.first?.date
         }
     }
 
     private func buildMenu() {
         menu.removeAllItems()
-        let on = settings.serverOn
-
-        // Status and the one switch that matters.
-        let header = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        header.attributedTitle = headerTitle(on: on)
-        header.isEnabled = false
-        header.image = dot(!on ? .tertiaryLabelColor : isFailed ? .systemOrange : isReady ? .systemGreen : .systemYellow)
-        menu.addItem(header)
-        menu.addItem(item(on ? "Turn Off" : "Turn On", #selector(toggleServer)))
-
-        if !Permissions.accessibility {
-            let warning = item("Allow Accessibility so agents can use apps…", #selector(showOnboarding as () -> Void))
-            warning.image = symbol("exclamationmark.triangle.fill", tint: .systemOrange)
-            menu.addItem(warning)
-        } else if !Permissions.screenRecording {
-            let warning = item(Permissions.awaitingScreenRestart ? "Reopen Baymac to finish Screen Recording" : "Allow Screen Recording for screenshots…",
-                               Permissions.awaitingScreenRestart ? #selector(reopen) : #selector(showOnboarding as () -> Void))
-            warning.image = symbol("camera.viewfinder", tint: .secondaryLabelColor)
-            menu.addItem(warning)
+        shownSummary = serverSummary
+        let power = item(isOn ? "Turn Off Baymac" : "Turn On Baymac", #selector(toggleServer))
+        power.image = symbol("power", tint: isOn ? .systemGreen : .secondaryLabelColor)
+        power.toolTip = serverSummary
+        menu.addItem(power)
+        if case .failed(let message) = serverState, isOn {
+            let issue = item("Connection failed · Open Settings…", #selector(openSettings))
+            issue.image = symbol("exclamationmark.triangle", tint: .systemOrange)
+            issue.toolTip = message
+            menu.addItem(issue)
         }
 
-        if on {
-            // Agents: who's here, what they did, how to add one.
+        let clients = mcp.activeClients()
+        shownClientKeys = clients.map(\.key)
+        if isOn {
             menu.addItem(.separator())
-            let clients = mcp.activeClients()
-            shownClientKeys = clients.map(\.key)
-            menu.addItem(sectionTitle(clients.isEmpty ? "Agents" : "Agents · \(clients.count) connected"))
-            if clients.isEmpty {
-                let none = NSMenuItem(title: "None connected", action: nil, keyEquivalent: "")
-                none.isEnabled = false
-                menu.addItem(none)
-            }
+            menu.addItem(sectionTitle(clients.isEmpty ? "No connected agents" : "Connected agents · \(clients.count)"))
             for client in clients {
                 let entry = NSMenuItem(title: client.name, action: nil, keyEquivalent: "")
                 entry.attributedTitle = clientTitle(client)
                 entry.representedObject = client.key
                 entry.isEnabled = false
                 entry.image = symbol(client.via == "tunnel" ? "globe" : "laptopcomputer", tint: .controlAccentColor)
+                entry.toolTip = "\(client.name) · \(client.calls) calls"
                 menu.addItem(entry)
             }
-            menu.addItem(item("Connect an Agent", nil, submenu: connectMenu()))
-            if !activity.isEmpty { menu.addItem(item("Recent Activity", nil, submenu: activityMenu())) }
-
-            // Remote access: on or off, its address, and which tunnel.
-            menu.addItem(.separator())
-            menu.addItem(sectionTitle("Remote Access"))
-            let tunnelState = tunnel.state
-            switch tunnelState {
-            case .running(let url):
-                let address = item(url.replacingOccurrences(of: "https://", with: ""), #selector(copyTunnelURL))
-                address.image = dot(.systemGreen)
-                address.toolTip = "Copy the public address"
-                menu.addItem(address)
-            case .off:
-                break
-            default:
-                let line = NSMenuItem(title: tunnelSummary.cell(limit: 60), action: nil, keyEquivalent: "")
-                line.isEnabled = false
-                line.image = dot(tunnelState.isActive ? .systemYellow : .systemOrange)
-                menu.addItem(line)
-            }
-            menu.addItem(item(tunnelState.isActive ? "Turn Off Remote Access" : "Turn On Remote Access", #selector(toggleTunnel)))
-            menu.addItem(item("Tunnel: " + (tunnel.mode == .quick ? "Free" : tunnel.customHostname), nil, submenu: tunnelMenu()))
         }
-
-        // App.
+        shownActivityDate = activity.first?.date
+        let history = item("Recent Activity", nil, submenu: activityMenu())
+        history.tag = 1
+        history.image = NSImage(systemSymbolName: "clock", accessibilityDescription: nil)
+        menu.addItem(history)
         menu.addItem(.separator())
-        if releaseUpdates != nil {
-            let title: String
-            switch updateStatus {
-            case .checking: title = "Checking for Updates…"
-            case .updating: title = "Installing Update…"
-            default: title = "Check for Updates…"
-            }
-            let updates = item(title, #selector(checkForUpdatesNow))
-            updates.isEnabled = !updateStatus.isBusy
-            menu.addItem(updates)
-            if case .installFailed(let page) = updateStatus {
-                let manual = item("Download the Update…", #selector(openReleasePage))
-                manual.representedObject = page
-                menu.addItem(manual)
-            }
-        }
-        menu.addItem(item("Settings…", #selector(openSettings), key: ","))
+        let settingsItem = item("Settings…", #selector(openSettings), key: ",")
+        settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        menu.addItem(settingsItem)
         menu.addItem(item("Quit Baymac", #selector(quit), key: "q"))
     }
 
-    private var isFailed: Bool {
-        if case .failed = serverState { return true }
-        return false
-    }
-
-    private var isReady: Bool {
-        if case .ready = serverState { return true }
-        return false
-    }
-
-    /// "Baymac is on" with where it listens underneath, or why it isn't on.
-    private func headerTitle(on: Bool) -> NSAttributedString {
-        let title = NSMutableAttributedString(string: serverSummary.cell(limit: 60), attributes: [
-            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold), .foregroundColor: NSColor.labelColor,
-        ])
-        let detail: String?
-        if on, isReady {
-            detail = settings.allowNetwork ? "Port \(settings.port) · this Mac and your network" : "Port \(settings.port) · this Mac only"
-        } else if !on {
-            detail = "Agents can't reach this Mac"
-        } else {
-            detail = nil
-        }
-        if let detail {
-            title.append(NSAttributedString(string: "\n" + detail, attributes: [
-                .font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
-            ]))
-        }
-        return title
-    }
-
     private func clientTitle(_ client: ConnectedClient) -> NSAttributedString {
-        let title = NSMutableAttributedString(string: client.name, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+        let name = client.name == "codex-mcp-client" ? "Codex" : client.name.cell(limit: 30)
+        let title = NSMutableAttributedString(string: name, attributes: [.font: NSFont.menuFont(ofSize: 0)])
         let seconds = Int(Date().timeIntervalSince(client.lastSeen))
-        let age = seconds < 5 ? "now" : seconds < 60 ? "\(seconds)s ago" : "\(seconds / 60)m ago"
-        let via = client.via == "tunnel" ? "remote" : "this Mac"
-        let detail = "  \(via) · \(client.calls) call\(client.calls == 1 ? "" : "s") · \(age)"
-        title.append(NSAttributedString(string: detail, attributes: [
+        let age = seconds < 5 ? "now" : seconds < 60 ? "\(seconds)s ago" : "1m ago"
+        let route = client.via == "tunnel" ? "Remote" : "Direct"
+        title.append(NSAttributedString(string: "   \(route) · \(age)", attributes: [
             .font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
         ]))
         return title
     }
 
-    /// Setup to copy, grouped by where the agent runs. Only places that work right now are listed.
-    private func connectMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        let places: [(Connection.Place, String)] = [
-            (.local, "Agent on this Mac"),
-            (.network, "Agent on your network"),
-            (.remote, "Agent anywhere (remote access)"),
-        ]
-        for (place, title) in places where Connection.endpoint(place) != nil {
-            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-            menu.addItem(sectionTitle(title))
-            let clients: [(Connection.Client, String)] = [
-                (.claudeCode, "Claude Code Command"),
-                (.codex, "Codex Config"),
-                (.json, "JSON Config (Cursor, VS Code…)"),
-            ] + (place == .remote ? [(.urlWithToken, "Link for Claude.ai or ChatGPT")] : [])
-            for (client, label) in clients {
-                let entry = item(label, #selector(copySnippet(_:)))
-                entry.representedObject = [client.rawValue, place.rawValue]
-                menu.addItem(entry)
-            }
-        }
-        if Connection.endpoint(.remote) == nil {
-            menu.addItem(.separator())
-            let hint = NSMenuItem(title: "Turn on Remote Access for agents elsewhere", action: nil, keyEquivalent: "")
-            hint.isEnabled = false
-            menu.addItem(hint)
-        }
-        menu.addItem(.separator())
-        menu.addItem(item("Copy Token Only", #selector(copyToken)))
-        return menu
-    }
-
-    private func tunnelMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        let quick = item("Free Cloudflare Tunnel", #selector(useQuickTunnel))
-        quick.state = tunnel.mode == .quick ? .on : .off
-        quick.toolTip = "No account needed. The address changes every time it starts."
-        menu.addItem(quick)
-        if tunnel.isCustomConfigured {
-            let custom = item("My Tunnel · \(tunnel.customHostname)", #selector(useCustomTunnel))
-            custom.state = tunnel.mode == .custom ? .on : .off
-            custom.toolTip = "Your own Cloudflare tunnel, with an address that stays the same."
-            menu.addItem(custom)
-            menu.addItem(.separator())
-            menu.addItem(item("Change My Tunnel…", #selector(openRemoteSettings)))
-        } else {
-            menu.addItem(.separator())
-            menu.addItem(item("Set Up My Own Tunnel…", #selector(openRemoteSettings)))
-        }
-        return menu
-    }
-
     private func activityMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
+        if activity.isEmpty {
+            menu.addItem(sectionTitle("No recent activity"))
+            return menu
+        }
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
         for entry in activity.prefix(20) {
@@ -512,7 +388,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func sectionTitle(_ text: String) -> NSMenuItem {
         let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-        item.attributedTitle = NSAttributedString(string: text.uppercased(), attributes: [
+        item.attributedTitle = NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor,
         ])
         item.isEnabled = false
@@ -531,40 +407,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return tinted
     }
 
-    private func dot(_ color: NSColor) -> NSImage {
-        NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
-            color.setFill()
-            NSBezierPath(ovalIn: rect.insetBy(dx: 1.5, dy: 1.5)).fill()
-            return true
-        }
-    }
-
     // MARK: Actions
 
     @objc private func toggleServer() {
         settings.serverOn ? stopServer() : startServer()
-    }
-
-    @objc private func toggleTunnel() {
-        if tunnel.state.isActive {
-            stopTunnel()
-        } else if tunnel.mode == .custom, !tunnel.isCustomConfigured {
-            showSettings(tab: .remote)
-        } else {
-            startTunnel()
-        }
-    }
-
-    @objc private func useQuickTunnel() {
-        switchTunnel(to: .quick)
-    }
-
-    @objc private func useCustomTunnel() {
-        switchTunnel(to: .custom)
-    }
-
-    @objc private func openRemoteSettings() {
-        showSettings(tab: .remote)
     }
 
     func switchTunnel(to mode: Tunnel.Mode) {
@@ -577,36 +423,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         changed()
     }
 
-    @objc private func copyTunnelURL() {
-        guard let url = Connection.endpoint(.remote) else { return }
-        Connection.copy(url)
-        flashCopied()
-    }
-
-    @objc private func copySnippet(_ sender: NSMenuItem) {
-        guard let pair = sender.representedObject as? [String], pair.count == 2,
-              let client = Connection.Client(rawValue: pair[0]), let place = Connection.Place(rawValue: pair[1]),
-              let text = Connection.snippet(client, place: place) else { return }
-        Connection.copy(text)
-        flashCopied()
-    }
-
-    @objc private func copyToken() {
-        Connection.copy(settings.token)
-        flashCopied()
-    }
-
-    @objc private func openReleasePage(_ sender: NSMenuItem) {
-        if let page = sender.representedObject as? URL { NSWorkspace.shared.open(page) }
-    }
-
     @objc private func quit() {
         quitting = true
         NSApp.terminate(nil)
     }
 
     @objc private func openSettings() {
-        showSettings(tab: nil)
+        showSettings(tab: .connect)
     }
 
     func showSettings(tab: SettingsWindow.Tab?) {

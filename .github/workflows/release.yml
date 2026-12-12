@@ -3,6 +3,9 @@ name: Release Baymac
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - "baymac-codex/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:

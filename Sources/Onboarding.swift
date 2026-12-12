@@ -126,7 +126,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         case .done: nextButton.title = "Finish"
         default: nextButton.title = "Continue"
         }
-        nextButton.keyEquivalent = waiting ? "" : "\r"
+        nextButton.keyEquivalent = waiting || (page == .connect && !Settings.shared.serverOn) ? "" : "\r"
         dots.current = page.rawValue
         fitWindow()
         // Back from System Settings with the switch on: bring the guide forward again.
@@ -152,13 +152,12 @@ final class Onboarding: NSObject, NSWindowDelegate {
         switch page {
         case .welcome:
             return [
-                appIcon(),
-                UI.heading("Welcome to Baymac"),
-                UI.paragraph("Baymac lets AI agents use this Mac the way you do. They read apps, look at the screen, click, type and run "
-                    + "things, through MCP.", width: width),
-                bullet("bolt.horizontal.circle", "Turn it on, copy the address and token, and give them to your agent."),
-                bullet("globe", "Remote access lets agents in the cloud or on another computer reach this Mac too."),
-                bullet("menubar.arrow.up.rectangle", "Baymac lives in the menu bar. Turn it off there any time."),
+                WelcomeBanner(width: width),
+                UI.heading("Welcome to Baymac", size: 24),
+                UI.paragraph("Give your AI agent a way to read, click and type in Mac apps. Here’s what we’ll set up together.", width: width, size: 14),
+                bullet("hand.raised", "Choose permissions", "Allow app control and, optionally, screenshots."),
+                bullet("link", "Connect your agent", "Copy its setup from Baymac. You can change it later in Settings."),
+                bullet("power", "Stay in control", "See active agents and turn Baymac off from the menu bar."),
             ]
 
         case .accessibility:
@@ -182,7 +181,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         case .screen:
             var views: [NSView] = [
                 UI.tile("camera.viewfinder", .systemPurple),
-                UI.heading("Let agents see the screen"),
+                UI.heading("Allow screenshots (optional)"),
                 UI.paragraph("Screen Recording lets Baymac take screenshots when an agent needs to see images, layouts or apps "
                     + "that don't describe themselves. Nothing is recorded or kept.", width: width),
             ]
@@ -216,13 +215,14 @@ final class Onboarding: NSObject, NSWindowDelegate {
                 views.append(UI.button("Turn On Baymac", self, #selector(startServer), primary: true))
                 return views
             }
-            views.append(UI.paragraph("Give your agent this setup. It includes the address and your private token.", width: width))
+            views.append(UI.paragraph("Choose your agent. The Copy button includes your private token, hidden below.", width: width))
             let picker = NSSegmentedControl(labels: ["Claude Code", "Codex", "JSON", "URL"], trackingMode: .selectOne,
                                             target: self, action: #selector(pickClient(_:)))
             picker.selectedSegment = Connection.Client.allCases.firstIndex(of: client) ?? 0
             views.append(picker)
-            let text = Connection.snippet(client, place: .local) ?? ""
+            let text = Connection.snippet(client, place: .local, hideToken: true) ?? ""
             let code = UI.mono(text, width: width - 24)
+            code.isSelectable = false
             views.append(UI.card(code, tint: .labelColor))
             var note = "Then ask your agent something like “Open Notes and write a shopping list.”"
             switch client {
@@ -231,7 +231,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
             case .json: note = "Add it to your client's MCP settings. " + note
             case .urlWithToken: note = "For apps that only take a URL. Claude.ai and ChatGPT connectors need remote access (next page)."
             }
-            views.append(UI.row([UI.button("Copy", self, #selector(copySnippet), primary: true),
+            views.append(UI.row([UI.button("Copy", self, #selector(copySnippet(_:))),
                                  UI.paragraph(note, width: width - 90, size: 11.5)]))
             let connected = app.mcp.activeClients()
             if let first = connected.first {
@@ -245,8 +245,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
             var views: [NSView] = [
                 UI.tile("globe", .systemGreen),
                 UI.heading("Reach this Mac from anywhere"),
-                UI.paragraph("Optional. A free Cloudflare tunnel gives Baymac a public address, so agents in the cloud, Claude.ai and "
-                    + "other computers can connect, with the token. To use your own domain, go to Settings › Remote Access.",
+                UI.paragraph("Optional. For a cloud agent, use a free Cloudflare tunnel or set up your own domain in Settings › Remote Access. Copy the remote setup from Settings › Connect.",
                              width: width),
             ]
             switch Tunnel.shared.state {
@@ -256,7 +255,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
                 views.append(UI.row([UI.button("Copy Address", self, #selector(copyRemote)),
                                      UI.button("Turn Off", self, #selector(stopTunnel))]))
             case .off:
-                views.append(UI.button("Turn On Remote Access", self, #selector(startTunnel), primary: true))
+                views.append(UI.button("Turn On Remote Access", self, #selector(startTunnel)))
             case .failed(let message):
                 views.append(UI.status(false, message.cell(limit: 80)))
                 views.append(UI.button("Try Again", self, #selector(startTunnel)))
@@ -264,45 +263,28 @@ final class Onboarding: NSObject, NSWindowDelegate {
                 views.append(UI.status(false, app.tunnelSummary, pending: true))
             }
             views.append(UI.callout("exclamationmark.shield", "Anyone with the address and token can control this Mac. Turn remote access "
-                + "off in the menu bar when you don't need it.", tint: .systemOrange, width: width))
+                + "off in Settings when you don’t need it.", tint: .systemOrange, width: width))
             return views
 
         case .done:
-            let ready = accessibility && screen
+            let ready = accessibility && Settings.shared.serverOn && app.serverState == .ready
             var views: [NSView] = [
                 UI.tile(ready ? "checkmark.seal.fill" : "exclamationmark.triangle.fill", ready ? .systemGreen : .systemOrange),
                 UI.heading(ready ? "You're all set" : "Almost there"),
             ]
             views.append(UI.status(accessibility, accessibility ? "Agents can use apps." : "Accessibility is off: agents can't click or read apps."))
-            views.append(UI.status(screen, screen ? "Agents can see the screen." : "Screen Recording is off: no screenshots."))
-            views.append(UI.status(Settings.shared.serverOn, Settings.shared.serverOn ? "Baymac is on." : "Baymac is off.",
-                                   pending: !Settings.shared.serverOn))
-            views.append(UI.paragraph("Everything is in the menu bar: turning Baymac on and off, connected agents, remote access and Settings.",
+            views.append(UI.status(screen, screen ? "Agents can take screenshots." : "Screenshots are off (optional).", pending: !screen))
+            views.append(UI.status(app.serverState == .ready && Settings.shared.serverOn, app.serverSummary, pending: !Settings.shared.serverOn))
+            views.append(UI.paragraph("Click the menu bar robot to see connected agents and recent activity. Open Settings to manage connections, permissions and remote access.",
                                       width: Self.bodyWidth))
             return views
         }
     }
 
-    /// The app's own icon, the size of the other pages' tiles (its artwork fills 824 of 1024 px).
-    private func appIcon() -> NSView {
-        let view = NSImageView(image: NSApp.applicationIconImage)
-        view.imageScaling = .scaleProportionallyUpOrDown
-        view.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([view.widthAnchor.constraint(equalToConstant: 78), view.heightAnchor.constraint(equalToConstant: 78)])
-        let holder = NSView()
-        holder.translatesAutoresizingMaskIntoConstraints = false
-        holder.addSubview(view)
-        NSLayoutConstraint.activate([
-            holder.widthAnchor.constraint(equalToConstant: 64), holder.heightAnchor.constraint(equalToConstant: 64),
-            view.centerXAnchor.constraint(equalTo: holder.centerXAnchor), view.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
-        ])
-        return holder
-    }
-
-    private func bullet(_ symbol: String, _ text: String) -> NSView {
-        let row = UI.row([UI.symbol(symbol, .controlAccentColor), UI.paragraph(text, width: Self.bodyWidth - 30)])
-        row.alignment = .top
-        return row
+    private func bullet(_ symbol: String, _ title: String, _ text: String) -> NSView {
+        UI.row([UI.symbol(symbol, .systemBlue, size: 18).fixedWidth(26),
+                UI.column([UI.label(title, weight: .semibold),
+                           UI.paragraph(text, width: Self.bodyWidth - 44, size: 12)], spacing: 3)], spacing: 12)
     }
 
     private func steps(_ items: [String]) -> NSView {
@@ -351,9 +333,10 @@ final class Onboarding: NSObject, NSWindowDelegate {
         render(force: true)
     }
 
-    @objc private func copySnippet() {
+    @objc private func copySnippet(_ sender: NSButton) {
         guard let text = Connection.snippet(client, place: .local) else { return }
         Connection.copy(text)
+        UI.confirmCopy(sender)
         app.flashCopied()
     }
 

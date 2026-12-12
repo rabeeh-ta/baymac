@@ -40,9 +40,9 @@ enum Connection {
         case urlWithToken = "URL with token (Claude.ai, ChatGPT)"
     }
 
-    static func snippet(_ client: Client, place: Place) -> String? {
+    static func snippet(_ client: Client, place: Place, hideToken: Bool = false) -> String? {
         guard let url = endpoint(place) else { return nil }
-        let token = Settings.shared.token
+        let token = hideToken ? "••••••••" : Settings.shared.token
         switch client {
         case .claudeCode:
             return "claude mcp add --scope user --transport http baymac \(url) --header \"Authorization: Bearer \(token)\""

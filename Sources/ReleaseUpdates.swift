@@ -53,7 +53,7 @@ struct ReleaseUpdates {
 
     /// The version people see, such as "0.2.0 (build 9)", or "0.2.0 · local build" outside releases.
     static func versionLabel(bundle: Bundle = .main) -> String {
-        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? AppInfo.version
         guard let build = bundle.object(forInfoDictionaryKey: "BaymacReleaseBuild") as? String else {
             return "\(version) · local build"
         }
@@ -74,7 +74,7 @@ struct ReleaseUpdates {
     }
 }
 
-/// Where updating stands, shown in the menu and in Settings.
+/// Where updating stands, shown in Settings.
 enum UpdateStatus: Equatable {
     /// A local build. Only GitHub releases update.
     case unavailable

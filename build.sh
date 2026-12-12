@@ -27,7 +27,7 @@ if [[ -n "${BAYMAC_RELEASE_BUILD:-}" ]]; then
     /usr/libexec/PlistBuddy -c "Add :BaymacReleaseBuild string $BAYMAC_RELEASE_BUILD" "$plist"
     /usr/libexec/PlistBuddy -c "Add :BaymacGitHubRepository string $BAYMAC_RELEASE_REPOSITORY" "$plist"
 fi
-cp Resources/Baymac.icns Resources/MenuBarIcon.png Resources/MenuBarIconBusy.png Baymac.app/Contents/Resources/
+cp Resources/Baymac.icns Resources/MenuBarIcon.png Resources/MenuBarIconBusy.png Resources/Welcome.png Baymac.app/Contents/Resources/
 xcrun lipo -create "$build_dir"/Baymac-* -output Baymac.app/Contents/MacOS/Baymac
 # Drop local symbols; they only help debuggers and add about a third to the binary.
 xcrun strip -x Baymac.app/Contents/MacOS/Baymac

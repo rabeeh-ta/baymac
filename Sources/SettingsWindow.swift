@@ -3,7 +3,7 @@ import AppKit
 /// Settings in three tabs. Each option sits next to what it changes, so no tab depends on another.
 /// General: what agents may do, permissions, startup and updates. Connect: Baymac on or off, its
 /// addresses, token and agent setup. Remote Access: the tunnel.
-final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTextFieldDelegate {
+final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     enum Tab: Int, CaseIterable {
         case general, connect, remote
 
@@ -16,11 +16,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
         }
     }
 
-    private static let width: CGFloat = 480
+    private static let width: CGFloat = 514
     private let app: AppController
     private let onClose: () -> Void
     let window: NSWindow
     private let tabs = NSTabView()
+    private lazy var picker = NSSegmentedControl(labels: Tab.allCases.map(\.title), trackingMode: .selectOne,
+                                                 target: self, action: #selector(selectTab))
+    private var selectedClient = Connection.Client.claudeCode
+    private var selectedPlace = Connection.Place.local
 
     // General
     private let scriptsBox = NSButton()
@@ -74,7 +78,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
     }
 
     func show(tab: Tab?) {
-        if let tab { tabs.selectTabViewItem(at: tab.rawValue) }
+        if let tab { picker.selectedSegment = tab.rawValue; selectTab() }
         refresh()
         NSApp.activate(ignoringOtherApps: true)
         if !window.isVisible { window.center() }
@@ -83,8 +87,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
 
     /// Lays out one tab without showing the window, for rendering pictures of Settings.
     func prepareSnapshot(tab: Int) {
-        tabs.selectTabViewItem(at: tab)
-        refresh()
+        picker.selectedSegment = tab
+        selectTab()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -95,7 +99,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
     // MARK: Layout
 
     private func build() {
-        tabs.delegate = self
+        tabs.tabViewType = .noTabsNoBorder
+        picker.segmentStyle = .rounded
+        picker.controlSize = .large
+        picker.selectedSegment = Tab.connect.rawValue
+        for (index, icon) in ["gearshape", "link", "globe"].enumerated() {
+            picker.setImage(NSImage(systemSymbolName: icon, accessibilityDescription: nil), forSegment: index)
+            picker.setWidth(index == 2 ? 172 : 136, forSegment: index)
+        }
         for tab in Tab.allCases {
             let item = NSTabViewItem(identifier: tab.rawValue)
             item.label = tab.title
@@ -117,20 +128,43 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
             item.view = holder
             tabs.addTabViewItem(item)
         }
-        tabs.translatesAutoresizingMaskIntoConstraints = false
-        window.contentView?.addSubview(tabs)
         guard let content = window.contentView else { return }
+        let divider = UI.separator()
+        for view in [picker, divider, tabs] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
         NSLayoutConstraint.activate([
-            tabs.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
-            tabs.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            tabs.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            tabs.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
-            tabs.heightAnchor.constraint(greaterThanOrEqualToConstant: 420),
+            picker.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            picker.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
+            divider.topAnchor.constraint(equalTo: picker.bottomAnchor, constant: 14),
+            divider.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            tabs.topAnchor.constraint(equalTo: divider.bottomAnchor),
+            tabs.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 19),
+            tabs.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -19),
+            tabs.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
+        selectTab()
+    }
+
+    @objc private func selectTab() {
+        tokenVisible = false
+        tabs.selectTabViewItem(at: picker.selectedSegment)
+        refresh()
+    }
+
+    private func fitTab() {
+        guard let body = tabs.selectedTabViewItem?.view?.subviews.first else { return }
+        let size = NSSize(width: Self.width + 78, height: max(395, ceil(body.fittingSize.height) + 106))
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        guard abs(frame.height - window.frame.height) > 1 else { return }
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
     }
 
     private func section(_ title: String) -> NSTextField {
-        let label = UI.label(title, size: 13, weight: .semibold)
+        let label = UI.label(title, size: 15, weight: .semibold)
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         return label
     }
@@ -149,16 +183,17 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
         updateButton.action = #selector(checkUpdates)
 
         return UI.column([
-            section("Permissions"),
+            UI.row([section("Permissions"), NSView(), UI.button("Setup Guide…", app, #selector(app.showOnboarding as () -> Void))]).fixedWidth(Self.width),
             accessibilityRow.fixedWidth(Self.width),
             UI.paragraph("Read what's in each app's window, click and type.", width: Self.width - 26, size: 11.5).indented(26),
             screenRow.fixedWidth(Self.width),
-            UI.paragraph("Take screenshots. Optional: most work runs on Accessibility alone.", width: Self.width - 26, size: 11.5).indented(26),
+            UI.paragraph("Optional. Lets agents request screenshots of your display.", width: Self.width - 26, size: 11.5).indented(26),
             UI.separator().fixedWidth(Self.width),
-            section("Agents"),
+            section("Automation"),
             scriptsBox,
-            UI.paragraph("Adds run_shell and run_applescript. Turn it off to limit agents to what they can do on screen.",
+            UI.paragraph("Turn this off to disable the run_shell and run_applescript tools.",
                          width: Self.width - 20, size: 11.5).indented(20),
+            UI.separator().fixedWidth(Self.width),
             loginBox,
             UI.separator().fixedWidth(Self.width),
             UI.row([
@@ -186,7 +221,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
         showTokenButton.bezelStyle = .rounded
         showTokenButton.target = self
         showTokenButton.action = #selector(toggleTokenVisible)
-        clientPopup.addItems(withTitles: Connection.Client.allCases.map(\.rawValue))
+        clientPopup.addItems(withTitles: ["Claude Code", "Codex", "JSON (Cursor, VS Code…)", "URL (Claude.ai, ChatGPT)"])
         clientPopup.target = self
         clientPopup.action = #selector(refresh)
         placePopup.target = self
@@ -195,7 +230,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
             popup.setContentHuggingPriority(.required, for: .horizontal)
             popup.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
-        snippetField.maximumNumberOfLines = 8
 
         let labelWidth: CGFloat = 86
         func addressRow(_ title: String, _ field: NSTextField, _ action: Selector) -> NSView {
@@ -206,7 +240,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
         remoteRow = addressRow("Anywhere", remoteAddress, #selector(copyRemoteAddress))
 
         connectDetails = UI.column([
-            section("Address"),
+            section("Connection details"),
             addressRow("This Mac", localAddress, #selector(copyLocalAddress)),
             networkRow,
             remoteRow,
@@ -215,9 +249,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
             UI.separator().fixedWidth(Self.width),
             section("Add Baymac to an agent"),
             UI.row([clientPopup, UI.label("on", color: .secondaryLabelColor), placePopup, NSView(),
-                    UI.button("Copy", self, #selector(copySnippet))]).fixedWidth(Self.width),
-            UI.card(snippetField, tint: .labelColor),
-            UI.row([UI.paragraph("Anyone with the address and token can control this Mac.", width: 320, size: 11.5), NSView(),
+                    UI.button("Copy Setup", self, #selector(copySnippet(_:)), primary: true)]).fixedWidth(Self.width),
+            UI.card(snippetField, tint: .systemBlue),
+            UI.row([UI.paragraph("Copy Setup includes your private token. Only share it with agents you trust.", width: 320, size: 11.5), NSView(),
                     UI.button("New Token…", self, #selector(regenerateToken))]).fixedWidth(Self.width),
         ], spacing: 10)
 
@@ -270,7 +304,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
             UI.paragraph("Gives Baymac a public address, so agents in the cloud or on other computers can reach this Mac. "
                 + "They still need the token.", width: Self.width),
             UI.separator().fixedWidth(Self.width),
-            section("Tunnel"),
+            section("Cloudflare Tunnel"),
             quickRadio,
             UI.paragraph("No account needed. The address changes every time it starts.", width: Self.width - 22, size: 11.5)
                 .indented(22),
@@ -302,20 +336,32 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
         let screen = Permissions.screenRecording
         fill(accessibilityRow, [UI.status(accessibility, accessibility ? "Accessibility is on" : "Accessibility is off"), NSView(),
                                 accessibility ? nil : UI.button("Allow…", self, #selector(grantAccessibility))])
-        fill(screenRow, [UI.status(screen, screen ? "Screen Recording is on" : "Screen Recording is off"), NSView(),
+        fill(screenRow, [UI.status(screen, screen ? "Screen Recording is on" : "Screen Recording is off", pending: !screen), NSView(),
                          screen ? nil : Permissions.awaitingScreenRestart
                             ? UI.button("Reopen Baymac", app, #selector(AppController.reopen))
                             : UI.button("Allow…", self, #selector(grantScreen))])
         updateLabel.stringValue = app.updateStatus == .unavailable ? "Builds from source don't update themselves." : app.updateStatus.label
         updateButton.isHidden = app.updateStatus == .unavailable
         updateButton.isEnabled = !app.updateStatus.isBusy
+        if case .installFailed = app.updateStatus {
+            updateButton.title = "Download Update…"
+        } else {
+            updateButton.title = "Check for Updates"
+        }
 
         // Connect
         let on = settings.serverOn
+        if !on { tokenVisible = false }
         serverStatus.stringValue = app.serverSummary
-        serverDot.image = dotImage(on ? .systemGreen : .tertiaryLabelColor)
+        let statusColor: NSColor
+        switch app.serverState {
+        case .ready: statusColor = .systemGreen
+        case .failed: statusColor = .systemOrange
+        default: statusColor = .systemYellow
+        }
+        serverDot.image = dotImage(on ? statusColor : .tertiaryLabelColor)
         serverButton.title = on ? "Turn Off" : "Turn On"
-        if window.firstResponder != portField.currentEditor() { portField.stringValue = "\(settings.port)" }
+        if portField.currentEditor() == nil { portField.stringValue = "\(settings.port)" }
         networkBox.state = settings.allowNetwork ? .on : .off
         connectDetails.isHidden = !on
         localAddress.stringValue = Connection.endpoint(.local) ?? ""
@@ -323,7 +369,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
         networkRow.isHidden = Connection.endpoint(.network) == nil
         remoteAddress.stringValue = Connection.endpoint(.remote) ?? ""
         remoteRow.isHidden = Connection.endpoint(.remote) == nil
-        tokenField.stringValue = tokenVisible ? settings.token : String(settings.token.prefix(6)) + String(repeating: "•", count: 20)
+        tokenField.stringValue = tokenVisible ? settings.token : String(repeating: "•", count: 16)
         showTokenButton.title = tokenVisible ? "Hide" : "Show"
 
         // Only places that work right now; the choice survives refreshes.
@@ -338,7 +384,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
         let place = places.first(where: { $0.rawValue == placePopup.selectedItem?.representedObject as? String }) ?? .local
         let clients = Connection.Client.allCases
         let client = clients[max(0, min(clientPopup.indexOfSelectedItem, clients.count - 1))]
-        snippetField.stringValue = Connection.snippet(client, place: place) ?? ""
+        selectedClient = client
+        selectedPlace = place
+        snippetField.stringValue = Connection.snippet(client, place: place, hideToken: !tokenVisible) ?? ""
+        snippetField.isSelectable = tokenVisible
 
         // Remote
         tunnelStatus.stringValue = tunnel.state == .off ? "Remote access is off" : app.tunnelSummary.cell(limit: 70)
@@ -358,6 +407,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
         customHint.isHidden = !needsSetup || tunnel.state.isActive
         tunnelButton.title = tunnel.state.isActive ? "Turn Off" : "Turn On"
         tunnelButton.isEnabled = tunnel.state.isActive || !needsSetup
+        fitTab()
     }
 
     private func fill(_ row: NSStackView, _ views: [NSView?]) {
@@ -403,7 +453,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
         refresh()
     }
 
-    @objc private func checkUpdates() { app.checkForUpdatesNow() }
+    @objc private func checkUpdates() {
+        if case .installFailed(let page) = app.updateStatus {
+            NSWorkspace.shared.open(page)
+        } else {
+            app.checkForUpdatesNow()
+        }
+    }
 
     private func copy(_ text: String) {
         guard !text.isEmpty else { return NSSound.beep() }
@@ -415,7 +471,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTabViewDelegate, NSTex
     @objc private func copyNetworkAddress() { copy(networkAddress.stringValue) }
     @objc private func copyRemoteAddress() { copy(remoteAddress.stringValue) }
     @objc private func copyToken() { copy(Settings.shared.token) }
-    @objc private func copySnippet() { copy(snippetField.stringValue) }
+    @objc private func copySnippet(_ sender: NSButton) {
+        guard let text = Connection.snippet(selectedClient, place: selectedPlace) else { return NSSound.beep() }
+        copy(text)
+        UI.confirmCopy(sender)
+    }
 
     @objc private func toggleTokenVisible() {
         tokenVisible.toggle()

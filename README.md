@@ -8,13 +8,13 @@
 
 Baymac is a macOS menu bar app that runs an MCP server on your Mac. Any agent that speaks MCP (Claude Code, Codex, Cursor, VS Code, Claude.ai, ChatGPT) can read what's on screen, click, type, scroll and take screenshots, in any app. It reads each window's accessibility tree, so agents see buttons and text fields by name instead of guessing from pixels, and it falls back to screenshots when they need to look. The download is under **1 MB**: native Swift, no dependencies.
 
-**[Download Baymac.dmg](https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg)** · macOS 11+, Apple silicon and Intel
+[Website](https://rabeeh-ta.github.io/baymac/) · [Features](https://rabeeh-ta.github.io/baymac/features.html) · **[Download Baymac.dmg](https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg)** · macOS 11+, Apple silicon and Intel
 
 ## Use it
 
 1. Open the DMG and double-click Baymac. It moves itself to Applications.
 2. Follow the setup guide: allow **Accessibility** (read and control apps) and, optionally, **Screen Recording** (screenshots).
-3. Click the robot in the menu bar, choose **Connect an Agent** and copy the setup for your agent.
+3. Click the robot in the menu bar, choose **Settings → Connect** and copy the setup for your agent.
 
 For Claude Code that's one command:
 
@@ -29,7 +29,7 @@ The menu bar shows whether Baymac is on, which agents are connected and what the
 
 - **This Mac**: `http://127.0.0.1:47823/mcp`, the default.
 - **Your network**: turn on *Let devices on my network connect* in Settings › Connect.
-- **Anywhere**: turn on **Remote Access**. Baymac starts a free Cloudflare quick tunnel and gives you a public `https://…trycloudflare.com/mcp` address, or uses your own Cloudflare tunnel and hostname. That's what Claude.ai and ChatGPT need.
+- **Anywhere**: turn on **Settings → Remote Access**. Baymac starts a free Cloudflare quick tunnel and gives you a public `https://…trycloudflare.com/mcp` address, or uses your own Cloudflare tunnel and hostname. That's what Claude.ai and ChatGPT need.
 
 Every request needs the token. Anyone with the address and token can control your Mac, so treat the token like a password; **New Token…** in Settings revokes the old one.
 
@@ -64,7 +64,11 @@ Baymac has no account and no analytics. The only request it makes on its own is 
 ./make-signing-certificate.sh # one-time: create the Baymac Self-Signed certificate
 ```
 
-Needs Apple's Command Line Tools (and Python 3.10+ for the DMG). Builds sign with the **Baymac Self-Signed** certificate when it's in your keychain, so macOS keeps Baymac's permissions across rebuilds and updates; set `BAYMAC_SIGN_IDENTITY` to use a different identity. Pushes to `master` build the DMG and publish a GitHub release, which installed copies pick up and install as an update. The release workflow signs with the `BAYMAC_SIGNING_CERTIFICATE` and `BAYMAC_SIGNING_CERTIFICATE_PASSWORD` secrets and fails without them; `make-signing-certificate.sh` prints the commands to set them.
+Needs Apple's Command Line Tools (and Python 3.10+ for the DMG). Builds sign with the **Baymac Self-Signed** certificate when it's in your keychain, so macOS keeps Baymac's permissions across rebuilds and updates; set `BAYMAC_SIGN_IDENTITY` to use a different identity. Pushes to `master` that change the app build the DMG and publish a GitHub release, which installed copies pick up and install as an update. The release workflow signs with the `BAYMAC_SIGNING_CERTIFICATE` and `BAYMAC_SIGNING_CERTIFICATE_PASSWORD` secrets and fails without them; `make-signing-certificate.sh` prints the commands to set them.
+
+## Website
+
+The [Baymac site](https://rabeeh-ta.github.io/baymac/) lives in `baymac-codex/`. Preview it locally with `python3 -m http.server 4317 --bind 127.0.0.1 --directory baymac-codex`. Changes to the site on `master` deploy to GitHub Pages automatically. Website-only changes skip the app release. Download buttons always point to the latest GitHub release, and the site reads stars and build details from the public GitHub API.
 
 ## License
 

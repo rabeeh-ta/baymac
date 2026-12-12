@@ -1,0 +1,352 @@
+@font-face {
+  font-family: 'DM Sans';
+  src: url('assets/dm-sans.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-display: swap;
+}
+:root {
+  --ink: #10151e;
+  --blue: #154ef9;
+  --edge: 6vw;
+  --bar: clamp(72px, 11vh, 110px);
+  --btn: clamp(48px, 4vw, 66px);
+  font: 500 16px/1.4 'DM Sans', sans-serif;
+  color: var(--ink);
+  background: #ddedff;
+  scroll-behavior: smooth;
+}
+* {box-sizing: border-box}
+body, h1, h2, p, figure {margin: 0}
+a {color: inherit; text-decoration: none}
+button {color: inherit; font: inherit; padding: 0; background: none; border: 0; cursor: pointer}
+svg {display: block; width: 1.3em; height: 1.3em; fill: currentColor; flex: none}
+.symbols {position: absolute; width: 0; height: 0}
+[hidden] {display: none !important}
+:focus-visible {outline: 3px solid #1b57d8; outline-offset: 5px}
+header {
+  position: fixed; inset: 0 0 auto; height: var(--bar); z-index: 10;
+  display: flex; align-items: center; gap: 3vw; padding: 0 var(--edge);
+  font-weight: 600; font-size: clamp(14px, 1.1vw, 19px); letter-spacing: -.025em;
+}
+header::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: #e8f3ffca; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  opacity: var(--header, 0);
+}
+.brand, nav, .external, .button, .actions, .stars, .explore, .requirements, .finish {display: flex; align-items: center}
+.brand {margin-right: auto; gap: .32em; font-size: clamp(25px, 2vw, 36px); font-weight: 790; letter-spacing: -.067em}
+.brand img {width: 1.85em; height: 1.85em; margin: 0 -.1em 0 -.18em; filter: drop-shadow(0 2px 3px #1732aa25)}
+nav {gap: 2.8vw}
+.external {gap: .28em}
+.external svg {transform: rotate(225deg); width: 1em; height: 1em}
+nav a:hover, .requirements a:hover, .explore:hover, dialog a:hover {color: var(--blue)}
+.button {
+  height: var(--btn); padding: 0 1.47em; gap: .56em; justify-content: center;
+  font-size: clamp(15px, 1.16vw, 21px); font-weight: 630; letter-spacing: -.025em;
+  border-radius: 100px; white-space: nowrap;
+  transition: transform .25s, box-shadow .25s, background .25s;
+}
+.dark {color: white; background: var(--ink); box-shadow: inset 0 2px 3px #ffffff30, 0 4px 8px #1026500f}
+.glass, .tag, .agents button {
+  background: #ffffffb8; border: 1px solid #ffffffd9;
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 3px 10px #213a6910;
+}
+.button:hover {transform: translateY(-3px); box-shadow: 0 8px 20px #112d5724}
+.dark:hover {background: #253148}
+.glass:hover {background: white}
+.button:active {transform: scale(.97)}
+.hero {
+  position: relative; isolation: isolate; height: 100svh; min-height: 620px; overflow: hidden;
+  display: flex; align-items: center; padding: 0 var(--edge);
+}
+.sky {
+  position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(100deg, #ecf6ff99, #e1efff22), url(assets/sky.webp) center / 100% 100%;
+  transform: translateY(calc(var(--intro-progress,0) * 25%));
+}
+.intro {z-index: 2; transform: translateY(calc(var(--intro-progress,0) * 15%)); opacity: var(--intro-opacity,1)}
+h1, h2 {font-weight: 675; letter-spacing: -.066em; line-height: .99}
+h1 {font-size: min(6.58vw, 11.8vh); margin-left: -.048em}
+em {font-style: normal; color: var(--blue); position: relative}
+h1 svg {position: absolute; width: 97%; height: auto; left: 1%; bottom: -.029em; transform: rotate(-2deg)}
+.stage p, .stage h2 {text-wrap: balance}
+.intro p, .stage p {
+  font-size: clamp(18px, 1.5vw, 29px); letter-spacing: -.032em;
+  font-weight: 470; line-height: 1.46; color: #303e54;
+}
+.intro p {max-width: 21.7em; text-wrap: balance; margin: 1.6em 0 1.55em}
+.actions, .finish {gap: clamp(10px, .9vw, 16px)}
+.stars {gap: .33em; border-left: 1px solid #18243630; padding-left: .75em; margin-left: .23em; font-size: .9em}
+.stars svg {width: 1.02em; height: 1.02em}
+.requirements {font-size: clamp(13px, .96vw, 18px); color: #46566e; margin: 1.35em 0 0 .18em; gap: .72em; letter-spacing: -.016em}
+.requirements a {text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #45556a61}
+.explore {position: absolute; bottom: 5%; gap: .85em; letter-spacing: -.027em; font-size: clamp(14px, 1.05vw, 20px); font-weight: 570}
+.explore span {display: grid; place-items: center; width: 2.55em; aspect-ratio: 1; border-radius: 50%; border: 1px solid #17233745}
+.explore svg {animation: drop 2.6s ease infinite}
+@keyframes drop {50% {transform: translateY(3px)}}
+.mascot {
+  position: absolute; width: min(51vw, 89svh); aspect-ratio: 1; bottom: -4%; right: 2.4%;
+  transform: translateY(calc(var(--intro-progress,0) * 30%)) rotate(calc(var(--intro-progress,0) * 9deg));
+  transform-origin: bottom center;
+}
+.pose {animation: sway 7s ease-in-out infinite; transform-origin: 44% 85%}
+@keyframes sway {50% {transform: rotate(1.8deg) translateY(-.8%)}}
+.wave {display: block; width: 100%; height: auto}
+.hello {position: absolute; width: 10%; height: auto; right: 1.3%; top: 32%; stroke: var(--blue); stroke-width: 8; stroke-linecap: round; fill: none; transform: rotate(7deg)}
+.tag {
+  position: absolute; display: flex; align-items: center; gap: .42em; font-size: clamp(16px, 1.32vw, 27px);
+  border-radius: 1em; padding: .62em .96em; font-weight: 650; letter-spacing: -.03em;
+  background: #ffffffec; box-shadow: 0 .5em 1.6em #2d47612b, inset 0 0 2px white;
+  animation: float 4.5s ease-in-out infinite;
+}
+.tag img {width: 1.44em}
+.tag svg {position: absolute; width: 1.84em; height: 1.84em; color: var(--blue); filter: drop-shadow(0 3px 4px #2d476132)}
+.claude {top: 15%; left: 2%; transform: rotate(-8deg)}
+.claude svg {right: -1.2em; bottom: -1.25em; transform: rotate(180deg); color: #f07646}
+.codex {bottom: 23%; left: 7%; transform: rotate(7deg); animation-delay: -2s}
+.codex svg {right: -1.06em; top: -1.33em; transform: rotate(90deg)}
+@keyframes float {50% {translate: 0 -7px}}
+
+/* The antenna meets the paths at the top of the laptop illustration. */
+#connect {height: 200svh; min-height: 1280px; position: relative; --view: max(640px, 100svh)}
+#demo {position: absolute; bottom: 0; height: var(--view); pointer-events: none}
+.stage {
+  --start: .78; --scale: .83; --progress: 0; --opening: 1; --end: 0;
+  --laptop: min(81vw, calc(var(--view) * .945));
+  position: sticky; top: 0; height: var(--view); text-align: center; overflow: hidden;
+  background: radial-gradient(ellipse at center, white, #e9f4ff 56%, #d4e9ff);
+}
+.stage h2 {font-size: min(5.1vw, 8vh); margin-bottom: .32em}
+.stage p {max-width: 30em; margin: auto; font-size: clamp(16px, 1.35vw, 25px)}
+.connect-copy, .demo-copy {position: absolute; top: calc(var(--bar) + 3%); width: 100%; padding: 0 4%}
+.connect-copy {opacity: var(--opening); transform: translateY(calc(var(--progress)* -25vh))}
+.demo-copy {opacity: var(--caption,0); transform: translateY(calc(30px * (1 - var(--caption,0))))}
+.demo-copy {top: calc(var(--bar) + 1%)}
+.demo-copy h2 {font-size: min(4.15vw, 6.4vh)}
+.agents {display: flex; justify-content: center; gap: 1.25vw; margin: 4vh auto 0; width: fit-content; position: relative}
+.agents button {
+  display: flex; align-items: center; justify-content: center; gap: .45em; padding: .8em 1.35em; border-radius: 1.1em;
+  font-size: clamp(15px, 1.38vw, 25px); font-weight: 620; letter-spacing: -.035em;
+  transition: box-shadow .25s, background .25s;
+}
+.agents button > img {width: 1.55em; height: 1.55em; object-fit: contain}
+.agents button img[src="assets/instinct.png"] {width: 1em}
+.agents button img[src="assets/muse.svg"] {transform: scale(1.18)}
+.agents button[aria-pressed=true] {box-shadow: 0 0 0 2px var(--blue), 0 7px 30px #155bfd29; background: white}
+.agents button:hover {background: white; color: var(--blue)}
+.wires {position: absolute; inset: 100% 0 auto; width: 100%; fill: none; pointer-events: none}
+.wires path {stroke: #b5cae6; stroke-dasharray: 5 6; stroke-width: 1.8}
+.wires .live {stroke: var(--blue); stroke-width: 2.6; animation: flow .6s linear infinite}
+@keyframes flow {to {stroke-dashoffset: -11}}
+.computer {
+  width: var(--laptop); position: absolute; left: 50%; margin-left: calc(var(--laptop) * -.5);
+  top: calc(var(--start)*100% - var(--progress)*48%); transform: scale(calc(var(--scale) + (1 - var(--scale)) * var(--progress))); transform-origin: center top;
+  container-type: inline-size;
+}
+.peek {position: absolute; width: 46%; height: auto; bottom: 96%; left: 27%; transform: translateY(calc(105% * var(--progress)))}
+.lid {
+  background: #101011; margin: auto; width: 85%; padding: 1.15% 1.15% 1.8%; border-radius: 2.2cqw 2.2cqw .5cqw .5cqw;
+  position: relative; box-shadow: inset 0 .1cqw .12cqw .12cqw #999, 0 0 0 .11cqw #323232;
+}
+.display {
+  aspect-ratio: 1.56; overflow: hidden; position: relative; border-radius: 1.25cqw 1.25cqw 0 0;
+  background: url(assets/wallpaper.svg) center / cover;
+  font: 500 1.42cqw/1.3 -apple-system,BlinkMacSystemFont,sans-serif;
+}
+.base {height: 2.45cqw; border-radius: .25cqw .25cqw 3cqw 3cqw; position: relative;
+  background: linear-gradient(to bottom,#cacbd0 10%,transparent 33%,#10111495 84%,#1b1b1f),
+    linear-gradient(to right,#626368,#fff 1%,#888 2%,#eee 5%,#aeb0b5 12%,#d6d7da 80%,#eee 95%,#777 98%,#fff 99%,#4c4e50);
+  box-shadow: 0 1.7cqw 1.8cqw -.85cqw #0e1a34a1;
+}
+.base::before {content: ''; display: block; width: 15%; height: 48%; margin: auto; border-radius: 0 0 1cqw 1cqw; background: linear-gradient(to right,#555,#aaa 10%,#bbb 90%,#666)}
+.watch, .finish {position: absolute; left: 50%; transform: translateX(-50%); bottom: 5%; opacity: var(--opening)}
+.watch:hover {transform: translate(-50%, -3px)}
+.watch:active {transform: translateX(-50%)}
+.finish {bottom: 3%; opacity: var(--end)}
+.stage .button {height: clamp(42px, 6vh, 64px)}
+.macbar {display: flex; align-items: center; gap: 1.6cqw; padding: .45cqw 1.6cqw; background: #ffffff52; font-size: 1.28cqw}
+.macbar span {flex: 1}
+.macbar i {background: #78fa91; height: .65em; width: .65em; border-radius: 50%; margin-left: -1.5em; margin-top: .7em; border: 1px solid #386746}
+.notch {position: absolute; width: 11%; height: 4.7%; background: #101011; top: 0; left: 44.5%; border-radius: 0 0 .6cqw .6cqw}
+.dock {position: absolute; display: flex; align-items: center; gap: .82cqw; bottom: 1.7%; left: 50%; transform: translateX(-50%); background: #ffffff59; box-shadow: inset 0 0 0 .1cqw #fffa; backdrop-filter: blur(14px); padding: .72cqw 1cqw; border-radius: 1.55cqw}
+.dock i {width: 4.5cqw; height: 4.5cqw; background: white; border-radius: 24%; box-shadow: 0 .15cqw .42cqw #0003; position: relative; font-style: normal}
+.dock img {width: 5.6cqw; margin: -.55cqw}
+.dock .finder {background: linear-gradient(95deg,#33a3fe 48%,#e9f6ff 49%)}
+.finder::after {content: '•‿•'; position: absolute; inset: 16% 0; font-size: 1.9cqw}
+.dock .safari {background: linear-gradient(135deg,transparent 48%,white 49% 52%,transparent 53%),radial-gradient(#1acbff,#0964da 61%,white 63%)}
+.dock .messages {background: radial-gradient(ellipse 38% 31%,white 98%,transparent),linear-gradient(#6cf775,#00bf4c)}
+.dock .mail {background: linear-gradient(#046ef5,#52dfff)}
+.mail::before {content:'✉'; color:white; font-size: 3.5cqw; line-height: 1.26}
+.dock .calendar {font-size: 2.5cqw; border-top: 1.3cqw solid #ff5250}
+.dock .notes-icon {background: linear-gradient(#ffd335 30%,white 31% 56%,#ddd 57% 59%,white 60% 74%,#ddd 75% 77%,white 78%)}
+.dock .photos {background: radial-gradient(circle,#fffd,transparent 63%),conic-gradient(orange,gold,lime,deepskyblue,violet,red,orange); border: .44cqw solid white}
+.dock .music {background: linear-gradient(#ff6879,#f0104a); font-size: 3.45cqw; color: #fff}
+.notes {position: absolute; inset: 13% 14% 21%; display: flex; background: #ffffffea; border-radius: 1.4cqw; overflow: hidden; text-align: left; box-shadow: 0 1.5cqw 4cqw #0003; transform-origin: 60% 130%; opacity: 0; transform: scale(.35)}
+.notes.open {opacity: 1; transform: none; transition: .38s cubic-bezier(.2,.9,.23,1.1)}
+.sidebar {width: 26%; padding: 1.55cqw 1cqw; background: #ecedf485; color: #444}
+.controls {margin: 0 0 3cqw 1cqw; width: 1.16cqw; height: 1.16cqw; border-radius: 50%; background: #ff6058; box-shadow: 1.85cqw 0 #ffbc30, 3.7cqw 0 #29c840}
+.sidebar b {font-size: 1.2cqw; color: #818183; padding: .6cqw}
+.sidebar div + b + div, .sidebar small {display: block; margin: .6cqw auto; padding: .6cqw; border-radius: .6cqw; font-size: 1.48cqw}
+.sidebar div + b + div {background: #fdd54d}
+.paper {background: #fff; flex: 1; padding: 1cqw 2.6cqw; font-size: 2.25cqw}
+.toolbar {color: #676767; text-align: right; font-size: 1.68cqw; margin-bottom: 2.1cqw}
+.paper strong {font-size: 2.9cqw; letter-spacing: -.05em}
+#items {margin-top: .8cqw; white-space: pre-line; line-height: 1.6}
+.mouse {position: absolute; top: 38%; left: 68%; color: var(--blue); filter: drop-shadow(0 .25cqw .35cqw #0003); transition: top .88s ease-in-out,left .88s ease-in-out}
+.mouse svg {width: 3.9cqw; height: 3.9cqw}
+.mouse span {position: absolute; left: 2.7cqw; top: 2.8cqw; border-radius: 1.5cqw; padding: .38cqw 1cqw; background: var(--blue); color: #fff; font-weight: 600}
+.mouse.tap::before {content:''; position: absolute; left: -2cqw; top: -2cqw; width: 4cqw; height: 4cqw; border: .35cqw solid white; border-radius: 100%; animation: click .48s both}
+@keyframes click {to {opacity:0; transform:scale(2.4)}}
+
+dialog {border: 0; border-radius: 28px; padding: 32px; width: min(92vw, 470px); color: inherit; box-shadow: 0 15px 90px #00173545}
+dialog::backdrop {background: #0a1e3b55; backdrop-filter: blur(8px)}
+dialog h2 {font-size: 36px}
+.close {position: absolute; right: 24px; top: 25px; font-size: 24px; background: #edf2fa; border-radius: 50%; width: 36px; height: 36px}
+dialog p {font-size: 15px; color: #425269; margin-top: 12px}
+ul {padding: 0; border-top: 1px solid #dee6ee}
+li {display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #dee6ee; padding: 14px 0; font-weight: 650}
+li small {display: block; font-weight: 450; color: #44556f}
+li a:last-child, dialog .external, details a {color: var(--blue)}
+details {margin-top: 20px; font-size: 14px}
+summary {cursor: pointer}
+body:has(dialog[open]) {overflow: hidden}
+
+@media (min-width: 901px) and (min-aspect-ratio: 19/10) {
+  .mascot {right: 6%; width: min(51vw, 100vh); bottom: -16%}
+  .intro p {font-size: 2.55vh; margin: 1.2em 0}
+  .button {height: 6.7vh; font-size: 2vh}
+  .requirements {margin-top: 1em}
+}
+@media (max-width: 1100px) {
+  :root {--edge: 5vw}
+  .button {font-size: 14px; padding: 0 1.25em}
+  .intro p {max-width: 42vw}
+  .mascot {width: min(51vw, 89svh); bottom: -2%}
+}
+@media (max-width: 900px) and (min-aspect-ratio: 1/1) {
+  .button {font-size: 13px; padding: 0 .98em}
+  .intro p {font-size: 16px}
+  .requirements {font-size: 12px}
+  .tag {font-size: 13px}
+  .agents {gap: 1vw}
+}
+@media (max-aspect-ratio: 1/1), (max-width: 720px) {
+  :root {--bar: clamp(64px, 9svh, 90px); --edge: 5.5vw}
+  .hero {display: flex; flex-direction: column; height: max(100svh, 640px); text-align: center; padding: 0}
+  .sky {background-size: auto, auto 100%; background-position: center, 18% center}
+  .intro {padding-top: calc(var(--bar) + 4.3svh)}
+  h1 {font-size: min(13.5vw, 8.8svh)}
+  .intro p {font-size: clamp(16px, 4.45vw, 22px); max-width: min(88vw, 22em); margin: 1.25em auto}
+  .actions, .requirements {justify-content: center}
+  .requirements {font-size: clamp(12px, 2.95vw, 15px); margin: 1em 0}
+  .portrait {width: 100%; flex: 1; position: relative; container-type: size}
+  .mascot {width: min(95vw, 94cqh); bottom: -1%; right: 50%; translate: 50% 0}
+  .tag {font-size: clamp(12px, 2.9vw, 17px)}
+  .claude {left: 1%; top: 9%}
+  .codex {left: 6%}
+  .explore {display: none}
+  .agents {gap: 1.4vw; margin-top: 5vh}
+  .agents button {font-size: clamp(12px, 3vw, 17px); flex-direction: column; gap: 5px; padding: .75em 0; width: 16.5vw; border-radius: 1em}
+  .agents button > img {width: 2em; height: 2em}
+  .stage {--laptop: min(97vw, 60svh); --start: .74}
+  .connect-copy, .demo-copy {top: 16%}
+  .stage h2 {font-size: 8.8vw; margin-bottom: .5em}
+  .stage p {max-width: 24em; padding: 0 4%}
+  .computer {top: calc(var(--start)*100% - var(--progress)*32%)}
+  .peek {width: min(63%, 36svh); left: 50%; translate: -50%}
+  .demo-copy h2 {font-size: min(9vw, 6.3vh); max-width: 9.5em; margin: 0 auto .33em}
+  .finish {bottom: clamp(6%, calc(41% - 60vw), 13%)}
+  .watch {bottom: 4%}
+  .mouse span {font-size: 2.35cqw}
+  .mouse svg {width: 5cqw; height: 5cqw}
+  .notes {inset: 9% 8% 18%}
+  .paper {font-size: 2.9cqw}
+  .paper strong {font-size: 3.6cqw}
+}
+@media (max-width: 720px) {
+  .brand {font-size: 23px}
+  .actions .button, .finish .button {height: clamp(43px, 11.9vw, 54px); font-size: clamp(12px, 3.36vw, 16px); padding: 0 1.1em}
+  .actions {gap: 2vw}
+  .stars {padding-left: .55em; margin-left: 0}
+  .stage p {font-size: 16px}
+  .stage .demo-copy p {max-width: 21em}
+  dialog {padding: 26px 22px}
+}
+@media (max-width: 370px) {
+  .actions .button {font-size: 11.6px; padding: 0 .86em}
+  .intro p {font-size: 15px}
+  .requirements {font-size: 11px}
+}
+@media (max-aspect-ratio: 1/1) and (min-aspect-ratio: 7/10) {
+  .intro {padding-top: calc(var(--bar) + 1.4svh)}
+  .intro p {font-size: 2.2svh; margin: 1em auto}
+  h1 {font-size: 8svh}
+  .mascot {bottom: -6%; width: 99cqh}
+  .stage {--laptop: 87vw; --start: .76}
+  .computer {top: calc(var(--start)*100% - var(--progress)*40%)}
+  .finish {bottom: 4%}
+  .demo-copy h2 {max-width: none; font-size: 6vw}
+  .agents {margin-top: 3vh}
+  .stage h2 {font-size: 5.75vw}
+}
+@media (max-width: 720px) and (max-height: 760px) {
+  #connect {min-height: 0; --view: 100svh}
+  .intro {padding-top: calc(var(--bar) + 2svh)}
+  .intro p {margin: 1.05em auto; font-size: 16px}
+  .mascot {bottom: -6%; width: min(92vw, 101cqh)}
+  .finish {bottom: 7%}
+  .connect-copy, .demo-copy {top: 13%}
+  .agents {margin-top: 3vh}
+}
+@media (min-width: 721px) and (max-width: 940px) and (min-aspect-ratio: 1/1) {
+  .actions .button {font-size: 12px; padding: 0 1em}
+  .hero .mascot {width: 49vw}
+  .agents button {padding: .8em 1em}
+}
+@media (max-height: 630px) and (min-aspect-ratio: 6/5) {
+  :root {--bar: 13svh; --edge: 4vw}
+  header {font-size: clamp(11px, 3svh, 14px)}
+  .brand {font-size: clamp(18px, 5svh, 24px)}
+  .hero {display: flex; flex-direction: row; min-height: 0; height: 100svh; text-align: left; padding: 0 var(--edge)}
+  .intro {padding: 5svh 0 0}
+  h1 {font-size: min(6.55vw, 11.6svh)}
+  .intro p {max-width: 40vw; margin: 1em 0; font-size: min(2.15vw, 3.6svh)}
+  .hero .mascot {right: 2%; bottom: -6%; width: min(50vw, 90svh); translate: none}
+  .portrait {position: static; container-type: normal}
+  .tag {font-size: clamp(10px, 2.6svh, 16px)}
+  .actions, .requirements {justify-content: flex-start}
+  .actions {gap: 1vw}
+  .actions .button, .stage .button {font-size: min(1.6vw, 3svh); height: 8.8svh; padding: 0 1em}
+  .requirements {font-size: min(1.5vw, 2.8svh); gap: .5em}
+  .explore {display: none}
+  #connect {min-height: 0; --view: 100svh}
+  .stage {--start: .79; --laptop: 82svh}
+  .stage h2 {font-size: 7.5svh; margin-bottom: .3em; max-width: none}
+  .stage p {font-size: 3.45svh; max-width: 41em; padding: 0}
+  .stage .agents {margin-top: 3svh}
+  .agents button {flex-direction: row; padding: .5em .9em; font-size: 3svh; width: auto}
+  .agents button > img {width: 1.5em; height: 1.5em}
+  .connect-copy, .demo-copy {top: 15%}
+  .computer {top: calc(79% - var(--progress)*44%)}
+  .peek {width: 41%; left: 29.5%; translate: none}
+  .finish {bottom: 3%}
+}
+
+.motion {display: flex; align-items: center; gap: .5em; letter-spacing: inherit}
+.motion svg {width: 1.75em; height: 1.75em; padding: .17em; border: 1.4px solid currentColor; border-radius: 50%}
+.motion:hover, .motion[aria-pressed=false] {color: #0b45c5}
+.motion[aria-pressed=false] .pause, .motion[aria-pressed=true] .play {display: none}
+.motion span {display: none}
+.motion {min-width: 40px; min-height: 44px; justify-content: center; margin-right: -6px}
+nav [aria-current="page"] {color: var(--blue)}
+@media (max-width:720px) {
+  header {padding: 0 4.5vw}
+  .brand {font-size: clamp(18px, 5.7vw, 25px)}
+  nav {gap: 3vw; font-size: clamp(12px, 3.5vw, 16px)}
+  nav a {padding-block: 12px}
+}
+:root.reduced {scroll-behavior: auto}
+.reduced *, .reduced *::before, .reduced *::after {animation: none !important; transition: none !important}
+.reduced .intro, .reduced .mascot, .reduced .sky {transform: none; opacity: 1}
+.reduced .mouse.tap::before {display: none}

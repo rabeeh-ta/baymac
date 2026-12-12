@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+<defs>
+  <linearGradient id="sky" x2=".2" y2="1"><stop stop-color="#76bdff"/><stop offset=".48" stop-color="#ffefda"/><stop offset=".65" stop-color="#ffb487"/></linearGradient>
+  <linearGradient id="red" x2=".7" y2=".3"><stop stop-color="#f4514f"/><stop offset="1" stop-color="#ffa270"/></linearGradient>
+  <linearGradient id="pink" x2=".1" y2=".9"><stop stop-color="#fcaf8c"/><stop offset=".45" stop-color="#f85879"/><stop offset="1" stop-color="#972778"/></linearGradient>
+  <linearGradient id="blue" x2="1" y2=".7"><stop stop-color="#377ef7"/><stop offset=".7" stop-color="#292db1"/><stop offset="1" stop-color="#13064c"/></linearGradient>
+  <linearGradient id="wave" x2=".5" y2=".85"><stop stop-color="#05e2fe"/><stop offset=".43" stop-color="#1680fb"/><stop offset="1" stop-color="#2407a3"/></linearGradient>
+</defs>
+<rect width="1200" height="800" fill="url(#sky)"/>
+<path fill="url(#red)" d="M0 220C290 230 254 468 900 420V800H0Z"/>
+<path fill="url(#pink)" d="M1200 128C990 135 865 688 0 330V800H1200Z"/>
+<path fill="url(#blue)" d="M0 320C425 400 500 906 1200 307V800H0Z"/>
+<path fill="url(#wave)" d="M1200 299C1024 372 952 811 429 716S121 501 0 544V800H1200Z"/>
+<path fill="url(#blue)" d="M1200 565Q1047 754 719 800H1200Z"/>
+</svg>

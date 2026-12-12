@@ -1,0 +1,88 @@
+.features {
+  background: linear-gradient(#deeeff, #f5f9ff 52%, #deeeff);
+  --space: clamp(26px, 4vw, 66px);
+  --gap: clamp(48px, 7vw, 120px);
+}
+.wrap {width: min(88%, 1340px); margin-inline: auto}
+.features h2 {font-size: clamp(36px, 4vw, 68px); text-wrap: balance}
+.features h3 {margin: 0 0 .4em; font-size: clamp(22px, 1.85vw, 32px); letter-spacing: -.05em; line-height: 1.18}
+.features p {color: #364860; font-size: clamp(16px, 1.25vw, 21px); letter-spacing: -.02em; font-weight: 460; line-height: 1.53}
+.feature-intro {background: linear-gradient(100deg,#ecf6ff99,#e1efff22),url(assets/sky.webp) center/100% 100%; padding: calc(var(--bar) + 2vw) 0 100px}
+.feature-intro .wrap, .native {display: grid; grid-template-columns: 1.1fr 1fr; gap: 3%; align-items: center}
+.feature-intro h1 {font-size: min(6.25vw, 95px); white-space: nowrap}
+.feature-intro p {max-width: 28em; margin: 1.55em 0; font-size: clamp(17px, 1.43vw, 25px)}
+.tour {display: inline-flex; gap: .7em; align-items: center; color: #1249ce; font-weight: 680; letter-spacing: -.02em}
+.tour svg {width: 1.15em; transition: transform .25s}
+.tour:hover svg {transform: translateY(4px)}
+.typing {position: relative; isolation: isolate}
+.typing img {width: 100%; height: auto; display: block; animation: typing 6s ease-in-out infinite; transform-origin: 45% 95%}
+@keyframes typing {50% {transform: rotate(-1.4deg)}}
+.typing::after {content: ''; position: absolute; inset: 88% 15% 0 10%; background: #5878a855; filter: blur(18px); border-radius: 60%; z-index: -1}
+.typing svg {width: 12%; height: auto; position: absolute; left: 12%; top: 26%; stroke: var(--blue); stroke-width: 7; stroke-linecap: round}
+.connections {position: relative; margin-top: -58px; scroll-margin-top: calc(var(--bar) + 20px); background: #fff; border-radius: 38px; box-shadow: 0 16px 60px #31679e10; padding: var(--space)}
+.connections h2, .capabilities h2 {text-align: center}
+.paths {display: flex; gap: 4px; background: #edf3fb; width: fit-content; margin: 26px auto; padding: 5px; border-radius: 100px}
+.paths button, .previews button {padding: .77em 1.38em; border-radius: 40px; font-size: clamp(14px, 1.1vw, 18px); letter-spacing: -.02em; font-weight: 600; transition: color .25s, background .25s}
+.paths button[aria-pressed=false]:hover, .previews button[aria-pressed=false]:hover {color: var(--blue)}
+.features [aria-pressed=true] {background: var(--ink); color: #fff; box-shadow: 0 3px 9px #24357426}
+.path-body {display: grid; grid-template-columns: 1fr 1fr; gap: 6%; align-items: center; min-height: 250px; margin: 10px 0 20px}
+.diagram {display: flex; align-items: center; justify-content: space-between; padding: clamp(36px,5vw,80px) 9% clamp(64px,7vw,110px); border-radius: 26px; background: radial-gradient(#bacfea99 1.15px,transparent 1.35px) center/17px 17px,#eef6ff}
+.node {position: relative; width: 19%; aspect-ratio: 1; display: grid; place-items: center}
+.node span {position: absolute; top: 114%; font-size: clamp(13px, 1.1vw, 18px); font-weight: 650; white-space: nowrap; letter-spacing: -.025em}
+.tile {position: absolute; width: 100%; height: 100%; border-radius: 24%; display: grid; place-items: center; box-shadow: inset 0 2px 4px #ffffff36,0 6px 10px #1b49702b}
+img.tile {width: 125%; height: 125%; box-shadow: none; filter: drop-shadow(0 5px 5px #1b497024)}
+.tile svg, .tools svg, .privacy svg {stroke: currentColor; fill: none; stroke-width: 2.35; stroke-linecap: round; stroke-linejoin: round}
+.tile svg {width: 55%; height: 55%}
+.terminal {background: linear-gradient(150deg,#45516a,#101521); color: white}
+.bridge {background: linear-gradient(150deg,#468bff,#143bf7); color: white}
+.wire {position: relative; flex: 1; border-top: 2px dashed #7d9ff4}
+.wire::after {content: ''; position: absolute; left: 50%; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); animation: packet 2s linear infinite}
+@keyframes packet {0% {left: 0; opacity: 0} 15%,85% {opacity: 1} 100% {left: 95%; opacity: 0}}
+code {display: inline-block; color: #1c51bd; font: 500 clamp(12px,1vw,16px)/1.5 ui-monospace,monospace; margin-top: 1em; border-radius: 8px; padding: .42em .68em; background: #edf4ff; overflow-wrap: anywhere; max-width: 100%}
+.privacy {border-top: 1px solid #e2e8f1; padding-top: 24px; display: flex; gap: 12px}
+.privacy svg {color: var(--blue); margin-top: 1px}
+.privacy p {font-size: clamp(14px,1.1vw,18px)}
+.native {padding-block: var(--gap); grid-template-columns: 40% 54%; gap: 6%}
+.native p {margin-block: 1.5em; max-width: 23em}
+.native h2 {font-size: clamp(46px,5.4vw,86px)}
+.previews {display: flex; flex-wrap: wrap; gap: 10px; max-width: 350px}
+.previews button {background: #fff; border: 1px solid #dae5f4}
+.preview {display: grid; place-items: center; width: 100%; aspect-ratio: 1.06; background: linear-gradient(150deg,#cceaff,#accfff); border-radius: 34px; padding: 6%}
+.preview img {width: 100%; height: auto; border-radius: 2.5% / 3%; box-shadow: 0 14px 40px #2044743d}
+.capabilities {padding: var(--gap) 0; background: #fff}
+.tools {display: grid; grid-template-columns: repeat(3,1fr); gap: 5%; margin-block: var(--space)}
+.tools svg {width: 36px; height: 36px; color: var(--blue); margin-bottom: 18px}
+.tools p {font-size: clamp(16px,1.15vw,20px)}
+.features .actions {justify-content: center}
+.features .glass {border-color: #dce7f8}
+@media (max-width: 900px) {
+  .wrap {width: 91%}
+  .path-body {gap: 4%}
+  .tools {gap: 24px}
+  .tools code {font-size: 10px}
+  .features .actions {flex-wrap: wrap}
+}
+@media (max-width: 760px) {
+  .feature-intro {padding: calc(var(--bar) + 26px) 0 68px; background-size: auto, cover; text-align: center}
+  .feature-intro .wrap, .path-body, .native, .tools {grid-template-columns: 1fr; gap: 26px}
+  .feature-intro h1 {font-size: 11.4vw}
+  .feature-intro p {font-size: min(4.3vw,19px); margin: 1.45em auto 1em; max-width: 24em; text-wrap: balance}
+  .typing {width: min(80vw,380px); margin: auto}
+  .connections {margin-top: -38px; padding: 30px 5vw; border-radius: 26px}
+  .connections h2 {font-size: min(7.3vw,40px)}
+  .paths {margin: 20px auto; gap: 0; padding: 3px; width: 100%; justify-content: space-between}
+  .paths button {padding: 1em .45em; font-size: clamp(10px,3.15vw,15px); flex: auto}
+  .diagram {border-radius: 18px; padding: 32px 11% 62px}
+  .node span {font-size: 12px}
+  .native {text-align: center; gap: 24px}
+  .native h2 {font-size: min(9.8vw,50px)}
+  .native h2 br {display: none}
+  .native p {margin: 1em auto}
+  .previews {margin-inline: auto; justify-content: center; gap: 8px}
+  .preview {border-radius: 22px}
+  .tools {padding-inline: 4%; margin: 32px 0 42px; gap: 34px}
+  .tools svg {width: 28px; height: 28px; margin: 0 0 10px}
+  .tools code {font-size: 12px}
+  .features .actions .button {font-size: clamp(11px,3.1vw,16px)}
+  .route-details code {font-size: clamp(10px,2.84vw,14px)}
+}
