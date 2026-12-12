@@ -6,8 +6,8 @@ app = defines["app"]  # noqa: F821 (provided by dmgbuild)
 
 format = "UDZO"
 files = [app]
-# The icon's label reads "Baymac", not "Baymac.app".
-hide_extensions = [os.path.basename(app)]
+# Keep Finder metadata off the signed app bundle.
+hide_extensions = []
 
 # DMGBackground@2x.png next to it is picked up for Retina screens. Its card below the icon says
 # how to get past Gatekeeper's "Apple could not verify" alert on these unnotarized builds.

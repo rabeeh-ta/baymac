@@ -8,7 +8,7 @@
 
 Baymac is a macOS menu bar app that runs an MCP server on your Mac. Any agent that speaks MCP (Claude Code, Codex, Cursor, VS Code, Claude.ai, ChatGPT) can read what's on screen, click, type, scroll and take screenshots, in any app. It reads each window's accessibility tree, so agents see buttons and text fields by name instead of guessing from pixels, and it falls back to screenshots when they need to look. The download is under **1 MB**: native Swift, no dependencies.
 
-[Website](https://rabeeh-ta.github.io/baymac/) · [Features](https://rabeeh-ta.github.io/baymac/features.html) · **[Download Baymac.dmg](https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg)** · macOS 11+, Apple silicon and Intel
+[Website](https://rabeeh-ta.github.io/baymac/) · [How it works](https://rabeeh-ta.github.io/baymac/how-it-works.html) · **[Download Baymac.dmg](https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg)** · macOS 11+, Apple silicon and Intel
 
 ## Use it
 
@@ -68,7 +68,7 @@ Needs Apple's Command Line Tools (and Python 3.10+ for the DMG). Builds sign wit
 
 ## Website
 
-The [Baymac site](https://rabeeh-ta.github.io/baymac/) lives in `baymac-codex/`. Preview it locally with `python3 -m http.server 4317 --bind 127.0.0.1 --directory baymac-codex`. Changes to the site on `master` deploy to GitHub Pages automatically. Website-only changes skip the app release. Download buttons always point to the latest GitHub release, and the site reads stars and build details from the public GitHub API.
+The [Baymac site](https://rabeeh-ta.github.io/baymac/) lives in `baymac-codex/`. Preview it locally with `python3 -m http.server 4317 --bind 127.0.0.1 --directory baymac-codex`. Changes to the site on `master` deploy to GitHub Pages automatically. Website-only changes skip the app release. Download buttons always point to the latest GitHub release, and the site reads stars and build details from the public GitHub API. The Pages workflow also saves a public snapshot after each release for visitors who hit API rate limits.
 
 ## License
 

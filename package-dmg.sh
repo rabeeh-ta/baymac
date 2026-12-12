@@ -22,3 +22,12 @@ if [[ -n "${BAYMAC_NOTARY_PROFILE:-}" ]]; then
     xcrun stapler validate dist/Baymac.dmg
 fi
 hdiutil verify dist/Baymac.dmg
+# Verify the copy users receive, after dmgbuild has applied the Finder layout.
+mount_point="$(mktemp -d)"
+hdiutil attach -readonly -noautoopen -nobrowse -mountpoint "$mount_point" dist/Baymac.dmg >/dev/null
+{
+    codesign --verify --strict "$mount_point/Baymac.app"
+} always {
+    hdiutil detach -quiet "$mount_point"
+    rmdir "$mount_point" 2>/dev/null || true
+}
