@@ -31,11 +31,17 @@ async function github(path, render) {
   } catch { /* Storage may be unavailable. */ }
   try {
     const response = await fetch('https://api.github.com/repos/rabeeh-ta/baymac' + path);
-    if (!response.ok) return;
+    if (!response.ok) throw new Error("GitHub unavailable");
     const data = await response.json();
     render(data);
-    localStorage.setItem(key, JSON.stringify({time: Date.now(), data}));
-  } catch { /* The static links and any previous data stay in place. */ }
+    try { localStorage.setItem(key, JSON.stringify({time: Date.now(), data})); } catch {}
+  } catch {
+    // Pages publishes a public snapshot with every release. No credentials in the browser.
+    try {
+      const response = await fetch(path ? 'releases.json' : 'stars.json');
+      if (response.ok) render(await response.json());
+    } catch { /* Keep the existing links available offline. */ }
+  }
 }
 if ($('.stars')) github('', repo => {
   if (!Number.isInteger(repo.stargazers_count)) return;

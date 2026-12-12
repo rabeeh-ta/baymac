@@ -6,6 +6,10 @@ on:
     paths:
       - 'baymac-codex/**'
       - '.github/workflows/pages.yml'
+  workflow_run:
+    workflows: ["Release Baymac"]
+    branches: [master]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +23,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -34,6 +38,10 @@ jobs:
           for file in *.js; do node --check "$file"; done
           mkdir ../public
           cp -R *.html *.css *.js assets ../public/
+      - name: Save public GitHub metadata for rate-limited visitors
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash baymac-codex/snapshot.sh public
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: public

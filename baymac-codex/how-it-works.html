@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#d4eaff">
+  <title>How it works — Baymac</title>
+  <meta name="description" content="See how Baymac connects agents to macOS over MCP. Explore local connections, Cloudflare Tunnel, privacy controls and the tools agents can use.">
+  <link rel="icon" href="assets/icon.png">
+  <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="shared.js" defer></script>
+  <link rel="stylesheet" href="features.css">
+  <script src="features.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="apple" viewBox="0 0 24 24"><path d="M17.08 0c.12 1.4-.46 2.8-1.27 3.83-.91 1.12-2.42 1.97-3.88 1.85-.18-1.38.54-2.84 1.31-3.73C14.13.91 15.7.1 17.08 0ZM21.9 17.58c-.38.89-.56 1.29-1.04 2.06-1.33 2.02-3.17 4.56-5.43 4.1-1.11-.24-1.85-.81-3.27-.8-1.42.01-2.31.63-3.39.81-2.13.36-3.8-1.81-5.12-3.83C.1 14.48.88 6.32 6.8 5.93c1.46-.1 2.84.7 3.74.9.99.24 2.93-1.02 5.13-1.02 2.09 0 4.05.74 5.32 2.42-4.6 2.78-3.82 7.69.91 9.35Z"/></symbol>
+    <symbol id="github" viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.23.49-2.7-1.08-2.7-1.08-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.82 1.23.82.72 1.23 1.87.88 2.33.67.07-.52.28-.88.51-1.08-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.56 7.56 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></symbol>
+    <symbol id="star" viewBox="0 0 20 20"><path d="m10 .8 2.9 5.8 6.4.9-4.7 4.5 1.1 6.4-5.7-3-5.7 3L5.4 12 .7 7.5l6.4-.9Z"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="pointer" viewBox="0 0 36 36"><path d="M2 4Q1 1 4 2L32 14Q35 15.5 32 17L20 20 17 32Q15.5 35 14 32Z" stroke="white" stroke-width="2.2"/></symbol>
+    <symbol id="robot" viewBox="0 0 42 36"><path fill-rule="evenodd" d="M22.5 9h5Q37 9 37 19v6q0 10-10 10H15Q5 35 5 25v-6Q5 9 15 9h4.5V5h-4a3 3 0 1 1 0-3h5.4q1.6 0 1.6 1.6ZM14 20v4a2 2 0 0 0 4 0v-4a2 2 0 0 0-4 0Zm10 0v4a2 2 0 0 0 4 0v-4a2 2 0 0 0-4 0ZM3.5 17Q0 17 0 20.5v3Q0 27 3.5 27Zm35 0q3.5 0 3.5 3.5v3q0 3.5-3.5 3.5Z"/></symbol>
+  </svg>
+  <header>
+    <a href="./" class="brand"><img src="assets/icon.png" width="48" height="48" alt="">Baymac</a>
+    <nav aria-label="Main">
+      <a href="how-it-works.html" aria-current="page">How it works</a>
+      <a href="https://github.com/rabeeh-ta/baymac/releases" data-releases>Releases</a>
+      <button class="motion" type="button" aria-label="Animations" aria-pressed="true">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M5 4h3v12H5zm7 0h3v12h-3z"/><path class="play" d="M6 3v14l11-7z"/></svg>
+        <span>Enable motion</span>
+      </button>
+    </nav>
+  </header>
+
+  <main class="features">
+    <section class="feature-intro">
+      <div class="wrap">
+        <div>
+          <h1>How it <em>works.<svg viewBox="0 0 300 23" aria-hidden="true"><path d="M5 18 Q115 -4 295 12 Q157 8 5 22Z"/></svg></em></h1>
+          <p>Baymac runs a tiny server in your Mac’s menu bar. Your agent sends requests over the Model Context Protocol (MCP). Baymac turns them into clicks, keystrokes, and screenshots.</p>
+          <a class="tour" href="#connections">Explore connections <svg><use href="#down"/></svg></a>
+        </div>
+        <div class="typing">
+          <img src="assets/typing.webp" width="1536" height="1024" alt="Baymac typing on a silver laptop">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M44 79 12 60M56 59 28 17M78 50 75 8"/></svg>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap connections" id="connections" aria-labelledby="routes-title">
+      <h2 id="routes-title">Where’s your agent?</h2>
+      <div class="paths" role="group" aria-label="Explore connection methods">
+        <button aria-pressed="true" data-path="local">This Mac</button>
+        <button aria-pressed="false" data-path="network">Local network</button>
+        <button aria-pressed="false" data-path="cloud">Remote access</button>
+      </div>
+      <div class="path-body">
+        <div class="diagram" aria-hidden="true">
+          <div class="node">
+            <div class="tile terminal"><svg viewBox="0 0 32 32"><path d="m5 8 8 8-8 8m12-1h10"/></svg></div>
+            <span>Your agent</span>
+          </div>
+          <div class="wire"></div>
+          <div class="node">
+            <div class="tile bridge">
+              <svg viewBox="0 0 32 32" data-via="local"><rect x="5" y="6" width="22" height="16" rx="2"/><path d="M2 25h28"/></svg>
+              <svg viewBox="0 0 32 32" data-via="network" hidden><path d="M3 11q13-12 26 0M7 16q9-9 18 0M11 21q5-5 10 0"/><circle cx="16" cy="26" r="1.1"/></svg>
+              <svg viewBox="0 0 32 32" data-via="cloud" hidden><path d="M8 25a6 6 0 0 1-1-12 9 9 0 0 1 18-1 7 7 0 0 1 0 13Z"/></svg>
+            </div>
+            <span id="via">Localhost</span>
+          </div>
+          <div class="wire"></div>
+          <div class="node"><img class="tile" src="assets/icon.png" alt=""><span>Baymac</span></div>
+        </div>
+        <div class="route-details" aria-live="polite">
+          <article id="local">
+            <h3>Direct on this Mac</h3>
+            <p>By default, Baymac listens only on this Mac. For a local agent like Claude Code or Codex, open Settings → Connect and copy its setup. No tunnel is needed.</p>
+            <code>http://127.0.0.1:47823/mcp</code>
+          </article>
+          <article id="network" hidden>
+            <h3>Across your network</h3>
+            <p>For an agent on another computer on a trusted network, enable “Let devices on my network connect” in Settings → Connect. Copy the network setup using your Mac’s IP address.</p>
+            <code>http://&lt;Mac-IP&gt;:47823/mcp</code>
+          </article>
+          <article id="cloud" hidden>
+            <h3>Through Cloudflare Tunnel</h3>
+            <p>Turn on Remote Access in Settings. Baymac runs cloudflared to forward requests to the local server. A free tunnel gets a new public URL each time it starts. Use your own Cloudflare tunnel for a stable hostname.</p>
+            <code>https://&lt;name&gt;.trycloudflare.com/mcp</code>
+          </article>
+        </div>
+      </div>
+      <div class="privacy"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Zm-3 9 2 2 4-4"/></svg><p>Every request needs your token. Anyone with the address and token can control your Mac. Choose <strong>New Token</strong> in Settings → Connect to revoke access.</p></div>
+    </section>
+
+    <section class="wrap native" aria-labelledby="native-title">
+      <div>
+        <h2 id="native-title">From your <br><em>menu bar.</em></h2>
+        <p>Click the robot to see agents active in the last two minutes, review recent actions, or turn Baymac off.</p>
+        <div class="previews" role="group" aria-label="Preview Baymac windows">
+          <button aria-pressed="true" data-window="guide">Setup guide</button>
+          <button aria-pressed="false" data-window="general">Permissions</button>
+          <button aria-pressed="false" data-window="connect">Connect</button>
+          <button aria-pressed="false" data-window="remote">Remote Access</button>
+        </div>
+      </div>
+      <figure class="preview"><img src="assets/guide.webp" alt="Baymac setup guide" width="1200" height="1000" loading="lazy"></figure>
+    </section>
+
+    <section class="capabilities">
+      <div class="wrap">
+        <h2>What your agent can do.</h2>
+        <div class="tools">
+          <article>
+            <svg viewBox="0 0 32 32"><path d="M2 16Q16-6 30 16 16 38 2 16Z"/><circle cx="16" cy="16" r="5"/></svg>
+            <h3>Read a window</h3>
+            <p>With Accessibility permission, Baymac reads the names and roles of buttons, fields, and menus. Each gets an ID the agent can use.</p>
+            <code>get_ui_state</code> <code>find_elements</code>
+          </article>
+          <article>
+            <svg viewBox="0 0 32 32"><path d="m5 4 23 10-10 3 7 8-3 3-7-8-3 9Z"/></svg>
+            <h3>Act in an app</h3>
+            <p>An agent can press a button by ID, enter text, scroll, drag, and use keyboard shortcuts. You can turn off shell and AppleScript tools separately from app control.</p>
+            <code>click</code> <code>type_text</code> <code>scroll</code>
+          </article>
+          <article>
+            <svg viewBox="0 0 32 32"><path d="M3 10V5h6m14 0h6v5m0 12v5h-6M9 27H3v-5"/><circle cx="16" cy="16" r="6"/></svg>
+            <h3>See the screen</h3>
+            <p>For a chart or a custom interface, an agent can request a screenshot, zoom in, and click by position. Screenshots need optional Screen Recording access.</p>
+            <code>screenshot</code> <code>zoom</code>
+          </article>
+        </div>
+        <div class="actions">
+          <a class="button dark" href="https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg"><svg><use href="#apple"/></svg>Download for Mac</a>
+          <a class="button glass" href="https://github.com/rabeeh-ta/baymac#tools"><svg><use href="#github"/></svg>All tools on GitHub</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog aria-labelledby="release-title">
+    <button class="close" aria-label="Close releases">×</button>
+    <h2 id="release-title">Releases</h2>
+    <p>Universal DMG for macOS 11 and later.</p>
+    <ul id="builds"><li><a href="https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg">Download latest build ↓</a></li></ul>
+    <a class="external" href="https://github.com/rabeeh-ta/baymac/releases">All releases on GitHub <svg><use href="#down"/></svg></a>
+    <details><summary>Opening Baymac for the first time</summary>
+      <p>Open the DMG and double-click Baymac. The app isn’t notarized yet. If macOS can’t verify it, review the <a href="https://github.com/rabeeh-ta/baymac#use-it">installation guide</a> before continuing.</p>
+    </details>
+  </dialog>
+</body>
+</html>
