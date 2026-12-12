@@ -1,6 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-let motionOff = reduced.matches;
+let motionOff = false;
 const clamp = n => Math.max(0, Math.min(1, n));
 
 const modal = $('dialog');
@@ -97,7 +96,6 @@ function chooseMotion(enabled) {
   setMotion(enabled);
 }
 $('.motion').onclick = () => chooseMotion(motionOff);
-reduced.addEventListener('change', () => setMotion(!reduced.matches));
 try {
   const saved = sessionStorage.getItem('baymac-motion');
   if (saved !== null) motionOff = saved !== 'true';
