@@ -23,7 +23,7 @@ claude mcp add --scope user --transport http baymac http://127.0.0.1:47823/mcp \
   --header "Authorization: Bearer <your token>"
 ```
 
-The menu bar shows whether Baymac is on, which agents are connected and what they did recently. The robot glances sideways while an agent is acting.
+The menu bar shows whether Baymac is on, which agents are connected and what they did recently. The robot glances sideways while an agent is acting, and a blue **Baymac** pointer glides to each spot an agent clicks, drags or scrolls, so you can tell its clicks from yours. Agents' screenshots leave it out; turn it off in Settings › General.
 
 ## Reach it from elsewhere
 

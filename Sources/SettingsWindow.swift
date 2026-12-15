@@ -28,6 +28,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
     // General
     private let scriptsBox = NSButton()
+    private let cursorBox = NSButton()
     private let loginBox = NSButton()
     private let accessibilityRow = NSStackView()
     private let screenRow = NSStackView()
@@ -171,6 +172,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
     private func generalTab() -> NSView {
         configureCheckbox(scriptsBox, "Let agents run shell commands and AppleScript", #selector(toggleScripts))
+        configureCheckbox(cursorBox, "Show where agents point", #selector(toggleCursor))
         configureCheckbox(loginBox, "Open Baymac when I log in", #selector(toggleLogin))
         loginBox.isHidden = !LoginItem.isAvailable
         for row in [accessibilityRow, screenRow] {
@@ -193,6 +195,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
             scriptsBox,
             UI.paragraph("Turn this off to disable the run_shell and run_applescript tools.",
                          width: Self.width - 20, size: 11.5).indented(20),
+            cursorBox,
+            UI.paragraph("A blue Baymac pointer glides to each spot an agent moves, clicks, drags or scrolls, so you can tell its "
+                + "clicks from yours. Screenshots leave it out.", width: Self.width - 20, size: 11.5).indented(20),
             UI.separator().fixedWidth(Self.width),
             loginBox,
             UI.separator().fixedWidth(Self.width),
@@ -331,6 +336,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
         // General
         scriptsBox.state = settings.allowScripts ? .on : .off
+        cursorBox.state = settings.showAgentCursor ? .on : .off
         loginBox.state = LoginItem.isEnabled ? .on : .off
         let accessibility = Permissions.accessibility
         let screen = Permissions.screenRecording
@@ -441,6 +447,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     @objc private func toggleNetwork() {
         Settings.shared.allowNetwork = networkBox.state == .on
         app.restartServer()
+    }
+
+    @objc private func toggleCursor() {
+        Settings.shared.showAgentCursor = cursorBox.state == .on
+        refresh()
     }
 
     @objc private func toggleScripts() {

@@ -117,6 +117,7 @@ enum Input {
     static var cursor: CGPoint { CGEvent(source: nil)?.location ?? .zero }
 
     static func move(to point: CGPoint, dragging: Bool = false) {
+        AgentCursor.shared.moveTo(point)
         post(dragging ? .leftMouseDragged : .mouseMoved, at: point)
     }
 
@@ -128,10 +129,12 @@ enum Input {
         default: (down, up) = (.leftMouseDown, .leftMouseUp)
         }
         let flags = modifiers.reduce(into: CGEventFlags()) { $0.insert($1.flag) }
+        AgentCursor.shared.moveTo(point)
         post(.mouseMoved, at: point)
         delay(0.04)
         press(modifiers: modifiers, isDown: true)
         for state in 1...max(1, count) {
+            AgentCursor.shared.pulse()
             post(down, at: point, button: button, clickState: state, flags: flags)
             delay(0.02)
             post(up, at: point, button: button, clickState: state, flags: flags)
@@ -143,6 +146,7 @@ enum Input {
 
     static func drag(from start: CGPoint, to end: CGPoint, modifiers: [KeyCombo.Modifier] = []) {
         let flags = modifiers.reduce(into: CGEventFlags()) { $0.insert($1.flag) }
+        AgentCursor.shared.moveTo(start)
         post(.mouseMoved, at: start)
         delay(0.05)
         press(modifiers: modifiers, isDown: true)
@@ -151,8 +155,9 @@ enum Input {
         let steps = 16
         for step in 1...steps {
             let t = CGFloat(step) / CGFloat(steps)
-            post(.leftMouseDragged, at: CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t),
-                 flags: flags)
+            let point = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+            AgentCursor.shared.follow(point)
+            post(.leftMouseDragged, at: point, flags: flags)
             delay(0.015)
         }
         delay(0.1)
@@ -163,6 +168,7 @@ enum Input {
 
     /// Wheel notches at a point. Positive `dy` scrolls content down (as dragging a scrollbar down).
     static func scroll(at point: CGPoint, dx: Int, dy: Int) {
+        AgentCursor.shared.moveTo(point)
         post(.mouseMoved, at: point)
         delay(0.04)
         let notches = max(abs(dx), abs(dy))

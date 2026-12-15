@@ -40,6 +40,12 @@ final class Settings {
         set { defaults.set(!newValue, forKey: "disableScripts") }
     }
 
+    /// The blue Baymac pointer that shows where an agent clicks. On unless turned off.
+    var showAgentCursor: Bool {
+        get { !defaults.bool(forKey: "hideAgentCursor") }
+        set { defaults.set(!newValue, forKey: "hideAgentCursor") }
+    }
+
     var hasLaunched: Bool {
         get { defaults.bool(forKey: "hasLaunched") }
         set { defaults.set(newValue, forKey: "hasLaunched") }
