@@ -46,6 +46,31 @@ final class Settings {
         set { defaults.set(!newValue, forKey: "hideAgentCursor") }
     }
 
+    /// Agents act on apps straight through their windows, without the person's pointer and keyboard, where an app
+    /// allows it. On unless turned off; off, every action uses the shared pointer and keyboard as before.
+    var workInBackground: Bool {
+        get { !defaults.bool(forKey: "foregroundOnly") }
+        set { defaults.set(!newValue, forKey: "foregroundOnly") }
+    }
+
+    /// After a click, drag or scroll with the shared pointer, put the pointer back where the person left it.
+    var returnPointer: Bool {
+        get { !defaults.bool(forKey: "keepAgentPointer") }
+        set { defaults.set(!newValue, forKey: "keepAgentPointer") }
+    }
+
+    /// The say and play_audio tools. On unless turned off.
+    var allowSpeech: Bool {
+        get { !defaults.bool(forKey: "disableSpeech") }
+        set { defaults.set(!newValue, forKey: "disableSpeech") }
+    }
+
+    /// Words on screen while an agent talks.
+    var showCaptions: Bool {
+        get { !defaults.bool(forKey: "hideCaptions") }
+        set { defaults.set(!newValue, forKey: "hideCaptions") }
+    }
+
     var hasLaunched: Bool {
         get { defaults.bool(forKey: "hasLaunched") }
         set { defaults.set(newValue, forKey: "hasLaunched") }

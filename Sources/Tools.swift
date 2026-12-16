@@ -1,7 +1,9 @@
 import AppKit
+import AVFoundation
 
 /// Every tool Baymac offers, their JSON schemas, and where they run. Tools that touch the screen run
-/// one at a time on one queue, as a person has one pointer; scripts run beside them.
+/// one at a time on one queue; scripts and audio run beside them. A call that has to wait its turn (the person
+/// is using the Mac, or another agent has the app) waits outside that queue, so others keep going meanwhile.
 final class ToolRegistry {
     struct Tool {
         let name: String
@@ -12,6 +14,8 @@ final class ToolRegistry {
         let readOnly: Bool
         /// run_shell and run_applescript, which Settings can turn off.
         let isScript: Bool
+        /// Runs beside the screen tools, as audio does.
+        var aside = false
         let run: (Args) throws -> ToolResult
     }
 
@@ -19,6 +23,8 @@ final class ToolRegistry {
     private var byName: [String: Tool] = [:]
     private let controlQueue = DispatchQueue(label: "baymac.control", qos: .userInitiated)
     private let scriptQueue = DispatchQueue(label: "baymac.scripts", qos: .userInitiated, attributes: .concurrent)
+    private let asideQueue = DispatchQueue(label: "baymac.aside", qos: .userInitiated, attributes: .concurrent)
+    private let waitingQueue = DispatchQueue(label: "baymac.waiting", qos: .userInitiated, attributes: .concurrent)
     private let epochLock = NSLock()
     private var epoch = 0
 
@@ -45,11 +51,14 @@ final class ToolRegistry {
         return allowScripts || !tool.isScript
     }
 
-    /// Stops a running batch before its next step, for when the server turns off.
+    /// Stops a running batch before its next step, calls waiting for a turn, and any talking, for when the
+    /// server turns off.
     func cancelRunning() {
         epochLock.lock()
         epoch += 1
         epochLock.unlock()
+        Voice.shared.stop()
+        Turns.shared.releaseAll()
     }
 
     private var currentEpoch: Int {
@@ -58,22 +67,100 @@ final class ToolRegistry {
         return epoch
     }
 
-    func call(_ name: String, arguments: [String: Any], completion: @escaping (ToolResult) -> Void) {
+    func call(_ name: String, arguments: [String: Any], caller: Caller, completion: @escaping (ToolResult) -> Void) {
         guard let tool = byName[name] else { return completion(ToolResult(text: ["Unknown tool \(name)."], isError: true)) }
-        let queue = tool.isScript ? scriptQueue : controlQueue
-        queue.async { completion(self.runNow(tool, Args(arguments))) }
+        let args = Args(arguments)
+        if tool.isScript || tool.aside {
+            (tool.isScript ? scriptQueue : asideQueue).async {
+                completion(Caller.acting(as: caller) { self.runNow(tool, args) })
+            }
+            return
+        }
+        waitingQueue.async {
+            let start = Date()
+            let epoch = self.currentEpoch
+            while true {
+                let outcome = self.controlQueue.sync { Caller.acting(as: caller) { self.attempt(tool, args) } }
+                switch outcome {
+                case let .done(result):
+                    return completion(result)
+                case let .blocked(blocked):
+                    let waited = Date().timeIntervalSince(start)
+                    guard waited < Turns.patience, self.currentEpoch == epoch else {
+                        return completion(ToolResult(text: [Self.gaveUp(blocked, waited: waited)], isError: true))
+                    }
+                    delay(0.25)
+                }
+            }
+        }
+    }
+
+    private enum Outcome {
+        case done(ToolResult)
+        case blocked(TurnBlocked)
+    }
+
+    /// Runs a tool once. A call that isn't its turn yet has done nothing, and comes back blocked.
+    private func attempt(_ tool: Tool, _ args: Args) -> Outcome {
+        do {
+            let result = try runChecked(tool, args)
+            Turns.shared.touch(Caller.current)
+            return .done(result)
+        } catch let blocked as TurnBlocked {
+            return .blocked(blocked)
+        } catch let error as ToolError {
+            return .done(ToolResult(text: [error.message], isError: true))
+        } catch {
+            return .done(ToolResult(text: ["\(error)"], isError: true))
+        }
     }
 
     private func runNow(_ tool: Tool, _ args: Args) -> ToolResult {
-        if tool.isScript, !Settings.shared.allowScripts {
-            return ToolResult(text: ["\(tool.name) is turned off in Baymac's settings."], isError: true)
-        }
         do {
-            return try tool.run(args)
+            return try runChecked(tool, args)
+        } catch let blocked as TurnBlocked {
+            return ToolResult(text: [Self.gaveUp(blocked, waited: 0)], isError: true)
         } catch let error as ToolError {
             return ToolResult(text: [error.message], isError: true)
         } catch {
             return ToolResult(text: ["\(error)"], isError: true)
+        }
+    }
+
+    private func runChecked(_ tool: Tool, _ args: Args) throws -> ToolResult {
+        if tool.isScript, !Settings.shared.allowScripts {
+            return ToolResult(text: ["\(tool.name) is turned off in Baymac's settings."], isError: true)
+        }
+        return try tool.run(args)
+    }
+
+    /// A step of a batch: waits for its turn where it stands, since the steps before it already ran.
+    private func runStep(_ tool: Tool, _ args: Args, epoch: Int) -> ToolResult {
+        let start = Date()
+        while true {
+            switch attempt(tool, args) {
+            case let .done(result):
+                return result
+            case let .blocked(blocked):
+                let waited = Date().timeIntervalSince(start)
+                guard waited < Turns.patience, currentEpoch == epoch else {
+                    return ToolResult(text: [Self.gaveUp(blocked, waited: waited)], isError: true)
+                }
+                delay(0.25)
+            }
+        }
+    }
+
+    private static func gaveUp(_ blocked: TurnBlocked, waited: TimeInterval) -> String {
+        let wait = waited >= 1 ? " Baymac waited \(Int(waited.rounded())) seconds for a turn." : ""
+        switch blocked.reason {
+        case .person:
+            return blocked.message + wait + " Nothing was done. Try again in a moment. Meanwhile you can work in another "
+                + "app in the background: pass app to get_ui_state, click, type_text and press_key, and Baymac acts on that "
+                + "app without the person's pointer and keyboard."
+        case .agent:
+            return blocked.message + wait + " Nothing was done. Try again in a moment (call wait first), or work in a "
+                + "different app."
         }
     }
 
@@ -101,6 +188,9 @@ final class ToolRegistry {
 
     private static let nodeID = string("An element id from get_ui_state or find_elements, such as e12.")
     private static let appArgument = string("App name, bundle id or pid. Default: the frontmost app.")
+    private static let delivery = string("auto (default): straight to the app's window when Baymac can, so the person keeps their "
+        + "pointer, keyboard and app; else the shared pointer and keyboard. background: only that way, or fail. foreground: "
+        + "the shared pointer and keyboard, waiting until the person pauses.", values: ["auto", "background", "foreground"])
     private static let coordinate = point("[x, y] in pixels of the latest screenshot (the same pixels as get_ui_state bounds).")
     private static let modifiers = string("Keys to hold, such as \"shift\" or \"cmd+option\".")
 
@@ -114,11 +204,14 @@ final class ToolRegistry {
                  description: "See an app: a compact table of its windows and controls from the accessibility tree, with an id per element "
                     + "(e12), its role, name, value, bounds (x,y,w,h in screenshot pixels), flags and actions. Indentation shows nesting. "
                     + "Also lists the menu bar and which element has keyboard focus. Start here. Act on elements with click, set_value or "
-                    + "perform_action by id. Set include_screenshot=true to also see the display, with element ids drawn on it; use that "
-                    + "for images, canvases and custom-drawn apps the tree doesn't describe.",
+                    + "perform_action by id. Set include_screenshot=true to also see it, with element ids drawn on it; use that for "
+                    + "images, canvases and custom-drawn apps the tree doesn't describe. With app, the screenshot and the bounds are of "
+                    + "that app's window alone, as it looks even behind other windows, so you can work there while the person works "
+                    + "in front.",
                  properties: [
-                    "app": Self.appArgument,
-                    "include_screenshot": Self.boolean("Also return a screenshot of the display. Default false."),
+                    "app": Self.string("App name, bundle id or pid. Default: the frontmost app, measured on its display. Naming an app "
+                        + "measures in its window instead."),
+                    "include_screenshot": Self.boolean("Also return a screenshot (of the app's window when app is given). Default false."),
                     "annotate": Self.boolean("With include_screenshot: draw element boxes and ids on it. Default true."),
                     "include_menu_bar": Self.boolean("List every menu and menu item of the app's menu bar. Default false (top-level menus only)."),
                     "include_offscreen": Self.boolean("Include elements scrolled out of view. Default false."),
@@ -130,6 +223,7 @@ final class ToolRegistry {
                 options.includeMenuBar = args.bool("include_menu_bar") ?? false
                 options.includeOffscreen = args.bool("include_offscreen") ?? false
                 options.maxNodes = min(max(args.int("max_nodes") ?? 400, 20), 5000)
+                options.scopeToWindow = Self.scoped(args)
                 let snapshot = try ui.snapshot(app: app, options: options)
                 var result = ToolResult(ui.render(snapshot))
                 if args.bool("include_screenshot") == true {
@@ -156,7 +250,8 @@ final class ToolRegistry {
                  required: ["query"], readOnly: true, isScript: false) { args in
                 let app = try Apps.resolve(args.nonEmpty("app"))
                 let limit = min(max(args.int("max_results") ?? 30, 1), 500)
-                let snapshot = try ui.find(app: app, query: args.string("query") ?? "", role: args.nonEmpty("role"), limit: limit)
+                let snapshot = try ui.find(app: app, query: args.string("query") ?? "", role: args.nonEmpty("role"), limit: limit,
+                                           scoped: Self.scoped(args))
                 return ToolResult(ui.render(snapshot, indent: false, withContext: true))
             },
 
@@ -168,12 +263,27 @@ final class ToolRegistry {
             },
 
             Tool(name: "screenshot", title: "Screenshot",
-                 description: "Take a screenshot of the current display (the one with the frontmost window). Coordinates you send to "
-                    + "click, scroll and drag are pixels of the latest screenshot. Pass display to look at another monitor.",
+                 description: "Take a screenshot of the current display (the one with the frontmost window), or with app, of that "
+                    + "app's window alone, even while it's behind other windows. Coordinates you send to click, scroll and drag are "
+                    + "pixels of your latest screenshot. Pass display to look at another monitor.",
                  properties: [
                     "display": Self.string("A display name from list_apps, or \"auto\" to follow the frontmost window again."),
+                    "app": Self.string("Show this app's main window alone (name, bundle id or pid), in front or not."),
                  ],
                  required: [], readOnly: true, isScript: false) { args in
+                if let query = args.nonEmpty("app") {
+                    let app = try Apps.resolve(query)
+                    guard let window = Windows.main(of: app.processIdentifier) else {
+                        throw ToolError("\(app.localizedName ?? query) has no window open to show.")
+                    }
+                    let mapping = screen.windowMapping(window)
+                    let image = try screen.screenshot(mapping)
+                    var text = "Screenshot of the \(mapping.description)."
+                    if let top = Windows.topmost(at: CGPoint(x: window.frame.midX, y: window.frame.midY)), top.pid != window.pid {
+                        text += " On screen it's behind \(top.appName), so the person doesn't see it; Baymac can still work in it."
+                    }
+                    return ToolResult(text: [text], images: [image])
+                }
                 if let name = args.nonEmpty("display") {
                     if name.lowercased() == "auto" {
                         screen.pin(nil)
@@ -208,23 +318,26 @@ final class ToolRegistry {
                 let a = mapping.screenPoint(min(region[0], region[2]), min(region[1], region[3]))
                 let b = mapping.screenPoint(max(region[0], region[2]), max(region[1], region[3]))
                 let rect = CGRect(x: a.x, y: a.y, width: max(b.x - a.x, 8), height: max(b.y - a.y, 8))
-                let (image, size) = try screen.zoom(rect: rect)
+                let (image, size) = try screen.zoom(rect: rect, in: mapping)
                 return ToolResult(text: ["Zoomed view (\(Int(size.width))x\(Int(size.height))). Click coordinates still refer to the full screenshot."],
                                   images: [image])
             },
 
             Tool(name: "click", title: "Click",
                  description: "Click an element by node_id, or a point by coordinate. With node_id and a plain left click, Baymac presses "
-                    + "the control through accessibility (works even when it's covered); otherwise it moves the pointer and clicks. "
-                    + "Use clicks=2 to double-click, button=right for a context menu.",
+                    + "the control through accessibility. Otherwise it clicks straight into the app's window (delivery auto): the "
+                    + "person's pointer doesn't move and their app stays in front, even when the window is behind others. It uses the "
+                    + "shared pointer only where that can't work (the menu bar, the Dock) or with delivery=foreground. Use clicks=2 to "
+                    + "double-click, button=right for a context menu.",
                  properties: [
                     "node_id": Self.nodeID,
                     "coordinate": Self.coordinate,
                     "button": Self.string("Default left.", values: ["left", "right", "middle"]),
                     "clicks": Self.integer("1, 2 or 3. Default 1.", minimum: 1, maximum: 3),
                     "modifiers": Self.modifiers,
-                    "method": Self.string("auto (default): accessibility press when possible. mouse: always a real pointer click.",
+                    "method": Self.string("auto (default): accessibility press when possible. mouse: always a click.",
                                           values: ["auto", "press", "mouse"]),
+                    "delivery": Self.delivery,
                  ],
                  required: [], readOnly: false, isScript: false) { args in
                 try Input.requireTrusted()
@@ -239,56 +352,108 @@ final class ToolRegistry {
                 let method = args.string("method") ?? "auto"
                 if let id = args.nonEmpty("node_id") {
                     let element = try ui.element(id)
+                    let pid = AXUI.pid(of: element)
                     let plain = button == .left && clicks == 1 && modifiers.isEmpty
                     if method == "press" || (method == "auto" && plain && AXUI.actions(element).contains(kAXPressAction)) {
-                        if ui.press(element) {
+                        if let pid { try Self.claimApp(pid) }
+                        if BackgroundInput.guarded(target: pid ?? 0, { ui.press(element) }) {
                             delay(0.2)
                             return ToolResult("Pressed \(id) \(Self.label(element)).")
                         }
                         if method == "press" { throw ToolError("\(id) can't be pressed. Try method=mouse.") }
                     }
+                    // A context menu without the pointer, where the element offers one.
+                    if button == .right, clicks == 1, modifiers.isEmpty, method == "auto", args.string("delivery") != "foreground",
+                       AXUI.actions(element).contains("AXShowMenu") {
+                        if let pid { try Self.claimApp(pid) }
+                        if BackgroundInput.guarded(target: pid ?? 0, { AXUIElementPerformAction(element, "AXShowMenu" as CFString) == .success }) {
+                            delay(0.3)
+                            return ToolResult("Opened the context menu of \(id) \(Self.label(element)); get_ui_state shows its items.")
+                        }
+                    }
                     let point = try ui.visiblePoint(element, id: id)
-                    Input.click(at: point, button: button, count: clicks, modifiers: modifiers)
+                    let route = try Self.route(args, at: point, element: element)
+                    try Self.claim(route, app: pid)
+                    let how = try Self.click(route, at: point, element: element, button: button, count: clicks, modifiers: modifiers)
                     let image = screen.mappingForInput().imagePoint(point)
-                    return ToolResult("Clicked \(id) \(Self.label(element)) at (\(Int(image.x)), \(Int(image.y))).")
+                    return ToolResult("Clicked \(id) \(Self.label(element)) at (\(Int(image.x)), \(Int(image.y)))\(how).")
                 }
                 let point = try Self.point(args, "coordinate")
-                Input.click(at: point, button: button, count: clicks, modifiers: modifiers)
-                return ToolResult("Clicked at \(Self.describe(args, "coordinate"))\(Self.elementAt(point)).")
+                let route = try Self.route(args, at: point, element: nil)
+                try Self.claim(route, app: nil)
+                let how = try Self.click(route, at: point, element: nil, button: button, count: clicks, modifiers: modifiers)
+                return ToolResult("Clicked at \(Self.describe(args, "coordinate"))\(how)\(Self.elementAt(point, route: route)).")
             },
 
             Tool(name: "type_text", title: "Type text",
-                 description: "Type text as if on the keyboard, into whatever has keyboard focus, or into node_id after focusing it. "
-                    + "Newlines press Return. Long text is pasted. For shortcuts use press_key; to replace a field's contents use set_value.",
+                 description: "Type text. With app or node_id, Baymac types straight into that app in the background (delivery auto): "
+                    + "into node_id, or else into whatever has focus inside that app, while the person keeps their own keyboard and "
+                    + "app. Without either, it types into the frontmost app with the shared keyboard. Newlines press Return. Long "
+                    + "text is pasted. For shortcuts use press_key; to replace a field's contents use set_value.",
                  properties: [
                     "text": Self.string("The text to type."),
-                    "node_id": Self.string("Optional: focus this element first."),
-                    "app": Self.string("Optional: bring this app to the front first (name, bundle id or pid)."),
+                    "node_id": Self.string("Optional: type into this element."),
+                    "app": Self.string("Optional: the app to type into (name, bundle id or pid). Without it, keys go to the frontmost app."),
                     "method": Self.string("auto (default), keys, or paste (through the clipboard, restored afterwards).",
                                           values: ["auto", "keys", "paste"]),
+                    "delivery": Self.delivery,
                  ],
                  required: ["text"], readOnly: false, isScript: false) { args in
                 try Input.requireTrusted()
                 let text = try args.require("text")
-                try Self.bringForward(args.nonEmpty("app"))
-                if let id = args.nonEmpty("node_id") { try Self.focus(id) }
                 let method = args.string("method") ?? "auto"
-                if method == "paste" || (method == "auto" && text.count > 200 && !text.contains("\n")) {
+                let nodeID = args.nonEmpty("node_id")
+                let element = try nodeID.map { try ui.element($0) }
+                let appQuery = args.nonEmpty("app")
+                let pid = try element.flatMap { AXUI.pid(of: $0) } ?? appQuery.map { try Apps.resolve($0).processIdentifier }
+                let usePaste = method == "paste" || (method == "auto" && text.count > 200 && !text.contains("\n"))
+                if Self.inBackground(args, hasTarget: pid != nil) {
+                    guard let pid else { throw ToolError("delivery=background needs app or node_id, to know which app to type into.") }
+                    try Self.claimApp(pid)
+                    let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
+                    return try BackgroundInput.guarded(target: pid) {
+                        if let element, let nodeID {
+                            if method != "keys", !usePaste, BackgroundInput.insert(text, into: element) {
+                                return ToolResult("Typed \(text.count) characters into \(nodeID) through accessibility, in the background.")
+                            }
+                            _ = ui.focus(element)
+                        }
+                        let window = element.flatMap(Windows.window(of:)) ?? Windows.main(of: pid)
+                        let into = element == nil ? "the focused element of \(name)" : "\(nodeID ?? "it") in \(name)"
+                        let note = AppKind.isChromium(pid)
+                            ? " \(name) is built on Chromium, which can ignore typing in the background: check with get_ui_state, and "
+                              + "if nothing arrived, set_value or delivery=foreground will do it."
+                            : ""
+                        if usePaste {
+                            Self.pasteInBackground(text, pid: pid, window: window)
+                            return ToolResult("Pasted \(text.count) characters into \(into), in the background.\(note)")
+                        }
+                        try BackgroundInput.type(text, pid: pid, window: window)
+                        return ToolResult("Typed \(text.count) characters into \(into), in the background.\(note)")
+                    }
+                }
+                try Self.claim(.foreground, app: pid)
+                try Self.bringForward(appQuery)
+                if let nodeID { try Self.focus(nodeID) }
+                if usePaste {
                     Self.paste(text)
                     return ToolResult("Pasted \(text.count) characters.")
                 }
-                Input.type(text)
+                try Input.type(text)
                 return ToolResult("Typed \(text.count) characters.")
             },
 
             Tool(name: "press_key", title: "Press key",
-                 description: "Press a key or shortcut, such as return, escape, tab, space, up, f5, cmd+c, cmd+shift+t, ctrl+tab, "
-                    + "cmd+space. Goes to the frontmost app (pass app to choose it); system shortcuts work too.",
+                 description: "Press a key or shortcut, such as return, escape, tab, space, up, f5, cmd+c, cmd+shift+t, ctrl+tab. With "
+                    + "app, it goes to that app in the background (delivery auto); shortcuts that belong to a menu item, such as cmd+s, "
+                    + "choose that item. Without app, it goes to the frontmost app with the shared keyboard; system shortcuts such as "
+                    + "cmd+space or cmd+tab work only that way.",
                  properties: [
                     "keys": Self.string("The key or combination, joined with +."),
-                    "app": Self.string("Optional: bring this app to the front first (name, bundle id or pid)."),
+                    "app": Self.string("Optional: the app to send it to (name, bundle id or pid). Without it, the frontmost app."),
                     "repeat": Self.integer("Times to press it. Default 1.", minimum: 1, maximum: 100),
-                    "hold_seconds": Self.number("Hold it down this long instead (up to 10)."),
+                    "hold_seconds": Self.number("Hold it down this long instead (up to 10). Uses the shared keyboard."),
+                    "delivery": Self.delivery,
                  ],
                  required: ["keys"], readOnly: false, isScript: false) { args in
                 try Input.requireTrusted()
@@ -296,41 +461,90 @@ final class ToolRegistry {
                 guard let combo = KeyCombo.parse(keys) else {
                     throw ToolError("Unknown key \"\(keys)\". Use names like return, escape, tab, space, up, f5, cmd+a, ctrl+shift+tab.")
                 }
-                try Self.bringForward(args.nonEmpty("app"))
-                if let seconds = args.double("hold_seconds"), seconds > 0 {
-                    Input.hold(combo, seconds: min(seconds, 10))
-                    return ToolResult("Held \(keys) for \(String(format: "%.1f", min(seconds, 10))) seconds.")
-                }
                 let times = min(max(args.int("repeat") ?? 1, 1), 100)
+                let hold = args.double("hold_seconds").flatMap { $0 > 0 ? min($0, 10) : nil }
+                let appQuery = args.nonEmpty("app")
+                if hold == nil, let appQuery, Self.inBackground(args, hasTarget: true) {
+                    let app = try Apps.resolve(appQuery)
+                    let pid = app.processIdentifier
+                    let name = app.localizedName ?? appQuery
+                    try Self.claimApp(pid)
+                    let window = Windows.main(of: pid)
+                    return BackgroundInput.guarded(target: pid) {
+                        // Background keys don't reach an app's menus, so its menu shortcuts go through the menu itself,
+                        // once its window believes it has focus (else items that act on the window are disabled).
+                        if combo.modifiers.contains(.command), times == 1 {
+                            if let window { BackgroundInput.focus(window) }
+                            if let title = ui.pressMenuShortcut(combo, pid: pid) {
+                                delay(0.2)
+                                return ToolResult("Chose \"\(title.cell(limit: 60))\" (\(keys)) from \(name)'s menus, in the background.")
+                            }
+                        }
+                        BackgroundInput.press(combo, times: times, pid: pid, window: window)
+                        return ToolResult("Pressed \(keys)\(times > 1 ? " \(times) times" : "") in \(name), in the background.")
+                    }
+                }
+                try Self.claim(.foreground, app: try appQuery.map { try Apps.resolve($0).processIdentifier })
+                try Self.bringForward(appQuery)
+                if let hold {
+                    Input.hold(combo, seconds: hold)
+                    return ToolResult("Held \(keys) for \(String(format: "%.1f", hold)) seconds.")
+                }
                 Input.press(combo, times: times)
                 return ToolResult("Pressed \(keys)\(times > 1 ? " \(times) times" : "").")
             },
 
             Tool(name: "set_value", title: "Set value",
                  description: "Replace the contents of a text field, search field, combo box or slider by node_id, directly through "
-                    + "accessibility. Falls back to selecting all and typing when the field can't be set. submit=true presses Return after.",
+                    + "accessibility, whether or not its app is in front. Falls back to selecting all and typing when the field can't "
+                    + "be set. submit=true presses Return after.",
                  properties: [
                     "node_id": Self.nodeID,
                     "value": Self.string("The new contents."),
                     "submit": Self.boolean("Press Return afterwards. Default false."),
+                    "delivery": Self.delivery,
                  ],
                  required: ["node_id", "value"], readOnly: false, isScript: false) { args in
                 try Input.requireTrusted()
                 let id = try args.require("node_id")
                 let value = args.string("value") ?? ""
-                var how = "set"
-                if try !ui.setValue(id, to: value) {
-                    try Self.focus(id)
-                    Input.press(KeyCombo.parse("cmd+a")!, times: 1)
-                    if value.isEmpty {
-                        Input.press(KeyCombo.parse("delete")!, times: 1)
-                    } else {
-                        Input.type(value)
-                    }
-                    how = "typed"
-                }
-                if args.bool("submit") == true { Input.press(KeyCombo.parse("return")!, times: 1) }
                 let element = try ui.element(id)
+                let pid = AXUI.pid(of: element)
+                let background = pid != nil && Self.inBackground(args, hasTarget: true)
+                if let pid { try Self.claimApp(pid) }
+                var how = "set"
+                try BackgroundInput.guarded(target: pid ?? 0) {
+                    if try !ui.setValue(id, to: value) {
+                        if background, let pid {
+                            _ = ui.focus(element)
+                            let window = Windows.window(of: element) ?? Windows.main(of: pid)
+                            BackgroundInput.press(KeyCombo.parse("cmd+a")!, times: 1, pid: pid, window: window)
+                            if value.isEmpty {
+                                BackgroundInput.press(KeyCombo.parse("delete")!, times: 1, pid: pid, window: window)
+                            } else {
+                                try BackgroundInput.type(value, pid: pid, window: window)
+                            }
+                        } else {
+                            try Self.claim(.foreground, app: pid)
+                            try Self.focus(id)
+                            Input.press(KeyCombo.parse("cmd+a")!, times: 1)
+                            if value.isEmpty {
+                                Input.press(KeyCombo.parse("delete")!, times: 1)
+                            } else {
+                                try Input.type(value)
+                            }
+                        }
+                        how = "typed"
+                    }
+                    if args.bool("submit") == true {
+                        if background, let pid {
+                            BackgroundInput.press(KeyCombo.parse("return")!, times: 1, pid: pid, window: Windows.window(of: element))
+                        } else {
+                            try Self.claim(.foreground, app: pid)
+                            Input.press(KeyCombo.parse("return")!, times: 1)
+                        }
+                    }
+                }
                 let now = (AXUI.value(element, kAXValueAttribute) as? String).map { " Now: \"\($0.cell(limit: 80))\"." } ?? ""
                 return ToolResult("Value of \(id) \(how).\(now)\(args.bool("submit") == true ? " Pressed Return." : "")")
             },
@@ -338,88 +552,270 @@ final class ToolRegistry {
             Tool(name: "perform_action", title: "Perform action",
                  description: "Run one of an element's accessibility actions by name, as listed in get_ui_state or get_element: press, "
                     + "inc, dec, confirm, cancel, raise (bring a window forward), pick, AXShowMenu (context menu), AXScrollToVisible, "
-                    + "or an app's custom action (such as Reply or Delete on a list row).",
+                    + "or an app's custom action (such as Reply or Delete on a list row). Works whether or not the app is in front.",
                  properties: ["node_id": Self.nodeID, "action": Self.string("The action name.")],
                  required: ["node_id", "action"], readOnly: false, isScript: false) { args in
                 try Input.requireTrusted()
-                return ToolResult(try ui.perform(try args.require("node_id"), action: try args.require("action")))
+                let id = try args.require("node_id")
+                let pid = AXUI.pid(of: try ui.element(id))
+                if let pid { try Self.claimApp(pid) }
+                let action = try args.require("action")
+                // Raising a window is meant to bring it forward; anything else shouldn't.
+                if action.lowercased().contains("raise") { return ToolResult(try ui.perform(id, action: action)) }
+                return ToolResult(try BackgroundInput.guarded(target: pid ?? 0) { try ui.perform(id, action: action) })
             },
 
             Tool(name: "scroll", title: "Scroll",
-                 description: "Scroll with the wheel over an element (node_id) or a point (coordinate); default the middle of the "
-                    + "frontmost window. Amount is in wheel notches: 3 is a little, 10 is about a page.",
+                 description: "Scroll with the wheel over an element (node_id) or a point (coordinate); default the middle of the window "
+                    + "you last looked at. Straight to the app's window by default (delivery auto), without the person's pointer. "
+                    + "Amount is in wheel notches: 3 is a little, 10 is about a page.",
                  properties: [
                     "direction": Self.string("Which way the content moves into view.", values: ["up", "down", "left", "right"]),
                     "amount": Self.integer("Wheel notches. Default 5.", minimum: 1, maximum: 100),
                     "node_id": Self.nodeID,
                     "coordinate": Self.coordinate,
+                    "delivery": Self.delivery,
                  ],
                  required: ["direction"], readOnly: false, isScript: false) { args in
                 try Input.requireTrusted()
                 let amount = min(max(args.int("amount") ?? 5, 1), 100)
+                let element = try args.nonEmpty("node_id").map { try ui.element($0) }
                 let point: CGPoint
-                if let id = args.nonEmpty("node_id") {
-                    point = try ui.visiblePoint(try ui.element(id), id: id)
+                if let element, let id = args.nonEmpty("node_id") {
+                    point = try ui.visiblePoint(element, id: id)
                 } else if args.raw["coordinate"] != nil {
                     point = try Self.point(args, "coordinate")
+                } else if let window = screen.mappingForInput().window {
+                    let frame = Windows.info(window.id)?.frame ?? window.frame
+                    point = CGPoint(x: frame.midX, y: frame.midY)
                 } else {
-                    let pid = onMain { NSWorkspace.shared.frontmostApplication?.processIdentifier } ?? 0
+                    let pid = BackgroundInput.frontmostPID() ?? 0
                     let frame = AXUI.focusedWindowFrame(pid: pid) ?? screen.targetDisplay().frame
                     point = CGPoint(x: frame.midX, y: frame.midY)
                 }
                 let direction = try args.require("direction")
+                let (dx, dy): (Int, Int)
                 switch direction {
-                case "up": Input.scroll(at: point, dx: 0, dy: -amount)
-                case "down": Input.scroll(at: point, dx: 0, dy: amount)
-                case "left": Input.scroll(at: point, dx: -amount, dy: 0)
-                case "right": Input.scroll(at: point, dx: amount, dy: 0)
+                case "up": (dx, dy) = (0, -amount)
+                case "down": (dx, dy) = (0, amount)
+                case "left": (dx, dy) = (-amount, 0)
+                case "right": (dx, dy) = (amount, 0)
                 default: throw ToolError("direction must be up, down, left or right.")
                 }
-                return ToolResult("Scrolled \(direction) \(amount) notches.")
+                let route = try Self.route(args, at: point, element: element)
+                try Self.claim(route, app: element.flatMap { AXUI.pid(of: $0) })
+                switch route {
+                case let .background(window):
+                    BackgroundInput.guarded(target: window.pid) { BackgroundInput.scroll(window, at: point, dx: dx, dy: dy) }
+                    return ToolResult("Scrolled \(direction) \(amount) notches in \(window.appName), in the background.")
+                case .foreground:
+                    try Self.uncover(at: point, element: element)
+                    Input.scroll(at: point, dx: dx, dy: dy)
+                    return ToolResult("Scrolled \(direction) \(amount) notches.")
+                }
             },
 
             Tool(name: "drag", title: "Drag",
                  description: "Press, move and release the left button: move files, sliders, selections, window edges. Give the start "
-                    + "and end as coordinates or element ids.",
+                    + "and end as coordinates or element ids. Within one app's window it happens in the background (delivery auto); a "
+                    + "drag from one app to another uses the shared pointer.",
                  properties: [
                     "from": Self.point("Start [x, y] in screenshot pixels."),
                     "to": Self.point("End [x, y] in screenshot pixels."),
                     "from_node": Self.string("Start at the middle of this element instead."),
                     "to_node": Self.string("End at the middle of this element instead."),
                     "modifiers": Self.modifiers,
+                    "delivery": Self.delivery,
                  ],
                  required: [], readOnly: false, isScript: false) { args in
                 try Input.requireTrusted()
+                let fromElement = try args.nonEmpty("from_node").map { try ui.element($0) }
                 let start = try args.nonEmpty("from_node").map { try ui.visiblePoint(try ui.element($0), id: $0) } ?? Self.point(args, "from")
                 let end = try args.nonEmpty("to_node").map { try ui.visiblePoint(try ui.element($0), id: $0) } ?? Self.point(args, "to")
-                Input.drag(from: start, to: end, modifiers: try Self.modifiers(args.string("modifiers")))
-                return ToolResult("Dragged.")
+                let modifiers = try Self.modifiers(args.string("modifiers"))
+                var route = try Self.route(args, at: start, element: fromElement)
+                if case let .background(window) = route, !window.frame.contains(end) {
+                    if args.string("delivery") == "background" {
+                        throw ToolError("That drag leaves \(window.appName)'s window, which only the shared pointer can do. Use delivery=foreground.")
+                    }
+                    route = .foreground
+                }
+                try Self.claim(route, app: fromElement.flatMap { AXUI.pid(of: $0) })
+                switch route {
+                case let .background(window):
+                    BackgroundInput.guarded(target: window.pid) { BackgroundInput.drag(window, from: start, to: end, modifiers: modifiers) }
+                    return ToolResult("Dragged in \(window.appName), in the background.")
+                case .foreground:
+                    try Self.uncover(at: start, element: fromElement)
+                    Input.drag(from: start, to: end, modifiers: modifiers)
+                    return ToolResult("Dragged.")
+                }
             },
 
             Tool(name: "mouse_move", title: "Move pointer",
-                 description: "Move the pointer without clicking, to reveal hover menus and tooltips.",
+                 description: "Move the shared pointer without clicking, to reveal hover menus and tooltips. This takes the person's "
+                    + "pointer, so it waits until they pause. To only show the person something, use point_at.",
                  properties: ["coordinate": Self.coordinate, "node_id": Self.nodeID],
                  required: [], readOnly: false, isScript: false) { args in
                 try Input.requireTrusted()
                 let point = try args.nonEmpty("node_id").map { try ui.visiblePoint(try ui.element($0), id: $0) } ?? Self.point(args, "coordinate")
+                try Self.claim(.foreground, app: nil)
                 Input.move(to: point)
                 delay(0.2)
-                return ToolResult("Moved the pointer\(Self.elementAt(point)).")
+                return ToolResult("Moved the pointer\(Self.elementAt(point, route: .foreground)).")
             },
 
             Tool(name: "open_app", title: "Open app",
-                 description: "Open an app, or bring it to the front if it's running. Then call get_ui_state to see it.",
-                 properties: ["app": Self.string("The app's name (as in /Applications, such as \"Safari\") or bundle id.")],
+                 description: "Open an app, or make sure it's running. By default it opens in the background and the person's app "
+                    + "stays in front; then call get_ui_state with app to see it, and act on it with app or node_id. in_front=true "
+                    + "brings it in front of the person instead.",
+                 properties: [
+                    "app": Self.string("The app's name (as in /Applications, such as \"Safari\") or bundle id."),
+                    "in_front": Self.boolean("Bring it in front, over the person's app. Default false (true when background work is off in Settings)."),
+                 ],
                  required: ["app"], readOnly: false, isScript: false) { args in
-                ToolResult(try Apps.open(app: try args.require("app")))
+                let name = try args.require("app")
+                if args.bool("in_front") ?? !Settings.shared.workInBackground {
+                    try Turns.shared.claim([.pointer], for: .current, waitForPerson: true)
+                    return ToolResult(try Apps.open(app: name))
+                }
+                return ToolResult(try Apps.openInBackground(app: name))
             },
 
             Tool(name: "open_url", title: "Open URL or file",
-                 description: "Open a web address, a file or a folder, like double-clicking it. Optionally in a given app.",
+                 description: "Open a web address, a file or a folder, like double-clicking it, optionally in a given app. By default "
+                    + "it opens in the background and the person's app stays in front; in_front=true brings it forward.",
                  properties: ["target": Self.string("A URL (https://…, mailto:…) or a file path (~ is allowed)."),
-                              "app": Self.string("Open with this app instead of the default.")],
+                              "app": Self.string("Open with this app instead of the default."),
+                              "in_front": Self.boolean("Bring it in front, over the person's app. Default false (true when background work is off in Settings).")],
                  required: ["target"], readOnly: false, isScript: false) { args in
-                ToolResult(try Apps.open(target: try args.require("target"), with: args.nonEmpty("app")))
+                let target = try args.require("target")
+                if args.bool("in_front") ?? !Settings.shared.workInBackground {
+                    try Turns.shared.claim([.pointer], for: .current, waitForPerson: true)
+                    return ToolResult(try Apps.open(target: target, with: args.nonEmpty("app")))
+                }
+                return ToolResult(try Apps.openInBackground(target: target, with: args.nonEmpty("app")))
+            },
+
+            Tool(name: "point_at", title: "Point at",
+                 description: "Show the person something without touching it: the blue Baymac pointer glides to an element or a "
+                    + "point and pulses there, with an optional note on its label. Nothing is clicked and the person's own pointer "
+                    + "doesn't move. For walking someone through an app: say what to look at, point_at it, then do it or let them.",
+                 properties: [
+                    "node_id": Self.nodeID,
+                    "coordinate": Self.coordinate,
+                    "note": Self.string("A few words on the pointer's label instead of \"Baymac\", such as \"Click Save\"."),
+                    "seconds": Self.number("How long the pointer stays. Default 4, up to 30."),
+                 ],
+                 required: [], readOnly: true, isScript: false) { args in
+                let rect: CGRect
+                var label = ""
+                var pid: pid_t?
+                if let id = args.nonEmpty("node_id") {
+                    let element = try ui.element(id)
+                    guard let frame = AXUI.frame(element), frame.width > 0 || frame.height > 0 else {
+                        throw ToolError("\(id) has no position on screen to point at.")
+                    }
+                    rect = frame
+                    label = " \(id) \(Self.label(element))"
+                    pid = AXUI.pid(of: element)
+                } else {
+                    let point = try Self.point(args, "coordinate")
+                    rect = CGRect(x: point.x - 14, y: point.y - 14, width: 28, height: 28)
+                    pid = screen.mappingForInput().window?.pid
+                }
+                let center = CGPoint(x: rect.midX, y: rect.midY)
+                let seconds = min(max(args.double("seconds") ?? 4, 1), 30)
+                AgentCursor.shared.point(at: center, note: args.nonEmpty("note"), linger: seconds)
+                var text = "Pointing at\(label.isEmpty ? " \(Self.describe(args, "coordinate"))" : label)."
+                if let top = Windows.topmost(at: center), let pid, top.pid != pid {
+                    text += " It's behind \(top.appName)'s window, so the person can't see it there. open_app with in_front=true "
+                        + "brings its app forward first."
+                }
+                return ToolResult(text)
+            },
+
+            Tool(name: "say", title: "Say out loud",
+                 description: "Speak to the person through the Mac's speakers in a natural system voice, with captions on screen. "
+                    + "Returns at once, so you can point_at and click while talking; wait=true returns once it has been said. Speech "
+                    + "queues after whatever is already playing, so agents never talk over each other. To teach: say what you're "
+                    + "about to do, point_at it, then do it.",
+                 properties: [
+                    "text": Self.string("What to say. Plain sentences; no markdown."),
+                    "voice": Self.string("A voice name (such as Samantha) or a language (such as en-GB). Default: the best installed "
+                        + "voice for the person's language. list_voices shows them."),
+                    "rate": Self.number("Speed, 0.5 to 2. Default 1."),
+                    "wait": Self.boolean("Return only once it has been said. Default false."),
+                    "interrupt": Self.boolean("Stop whatever is playing first, instead of queueing after it. Default false."),
+                    "captions": Self.boolean("Show the words on screen while speaking. Default true."),
+                 ],
+                 required: ["text"], readOnly: false, isScript: false, aside: true) { args in
+                try Self.requireSpeech()
+                let text = try args.require("text").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { throw ToolError("Nothing to say.") }
+                guard text.count <= 10_000 else { throw ToolError("That's too long to say at once (\(text.count) characters); split it up.") }
+                var voice: AVSpeechSynthesisVoice?
+                if let name = args.nonEmpty("voice") {
+                    guard let found = Voice.voice(named: name) else {
+                        throw ToolError("No voice \"\(name)\" on this Mac. list_voices shows the ones there are.")
+                    }
+                    voice = found
+                }
+                if args.bool("interrupt") == true { Voice.shared.stop() }
+                let queued = Voice.shared.isBusy
+                let ticket = Voice.shared.say(text, voice: voice, rate: args.double("rate").map { min(max($0, 0.5), 2) },
+                                              caption: args.bool("captions") ?? true)
+                if args.bool("wait") == true {
+                    let finished = ticket.wait(timeout: min(600, 15 + Double(text.count) * 0.2))
+                    if !finished { return ToolResult("Still speaking; carry on.") }
+                    return ToolResult(ticket.stopped ? "Stopped before the end." : "Said it.")
+                }
+                return ToolResult("Speaking\(queued ? ", after what's already playing" : "") (\(text.count) characters).")
+            },
+
+            Tool(name: "play_audio", title: "Play audio",
+                 description: "Play audio through the Mac's speakers: speech from your own text-to-speech, a sound, music. Send the "
+                    + "bytes as base64 (WAV, MP3, M4A/AAC, AIFF, CAF, FLAC, or raw 16-bit PCM), or a URL to fetch. Returns at once; "
+                    + "clips queue and play back to back without gaps, so to stream, send raw pcm16 pieces one after another as "
+                    + "they arrive.",
+                 properties: [
+                    "data": Self.string("The audio, base64-encoded (a data: URL is fine too)."),
+                    "url": Self.string("Or an http(s) address to fetch the audio from."),
+                    "format": Self.string("auto (default): told from the bytes. pcm16 for raw signed 16-bit little-endian samples.",
+                                          values: ["auto", "wav", "mp3", "m4a", "aac", "aiff", "caf", "flac", "pcm16"]),
+                    "sample_rate": Self.number("For pcm16: samples per second. Default 24000."),
+                    "channels": Self.integer("For pcm16: 1 or 2. Default 1.", minimum: 1, maximum: 2),
+                    "caption": Self.string("Words to show on screen while it plays, such as what it says."),
+                    "wait": Self.boolean("Return only once it has played. Default false."),
+                    "interrupt": Self.boolean("Stop whatever is playing first. Default false."),
+                 ],
+                 required: [], readOnly: false, isScript: false, aside: true) { args in
+                try Self.requireSpeech()
+                let data = try Self.audioData(args)
+                let buffers = try Voice.decode(data, format: args.string("format"), sampleRate: args.double("sample_rate"),
+                                               channels: args.int("channels"))
+                let seconds = buffers.reduce(0) { $0 + Double($1.frameLength) / $1.format.sampleRate }
+                if args.bool("interrupt") == true { Voice.shared.stop() }
+                let queued = Voice.shared.isBusy
+                let ticket = Voice.shared.play(buffers, caption: args.nonEmpty("caption"))
+                if args.bool("wait") == true {
+                    _ = ticket.wait(timeout: min(900, seconds + 30))
+                    return ToolResult(ticket.stopped ? "Stopped before the end." : "Played \(String(format: "%.1f", seconds)) seconds of audio.")
+                }
+                return ToolResult("Playing \(String(format: "%.1f", seconds)) seconds of audio\(queued ? ", after what's already playing" : "").")
+            },
+
+            Tool(name: "stop_audio", title: "Stop audio",
+                 description: "Stop speaking and playing audio now, and drop anything queued.",
+                 properties: [:], required: [], readOnly: false, isScript: false, aside: true) { _ in
+                Voice.shared.stop()
+                return ToolResult("Stopped.")
+            },
+
+            Tool(name: "list_voices", title: "List voices",
+                 description: "The voices say can use on this Mac, best first for each language.",
+                 properties: [:], required: [], readOnly: true, isScript: false, aside: true) { _ in
+                ToolResult(Voice.describeVoices())
             },
 
             Tool(name: "list_apps", title: "List apps and windows",
@@ -443,8 +839,9 @@ final class ToolRegistry {
             },
 
             Tool(name: "wait", title: "Wait",
-                 description: "Wait while something loads or animates.",
-                 properties: ["seconds": Self.number("Up to 60. Default 1.")], required: [], readOnly: true, isScript: false) { [weak self] args in
+                 description: "Wait while something loads or animates, or before trying again for a turn. Other agents carry on meanwhile.",
+                 properties: ["seconds": Self.number("Up to 60. Default 1.")], required: [], readOnly: true, isScript: false,
+                 aside: true) { [weak self] args in
                 let seconds = min(max(args.double("seconds") ?? 1, 0), 60)
                 let start = self?.currentEpoch
                 let end = Date().addingTimeInterval(seconds)
@@ -507,7 +904,7 @@ final class ToolRegistry {
                         combined.isError = true
                         if stopOnError { break } else { continue }
                     }
-                    var result = self.runNow(tool, Args(step["arguments"] as? [String: Any] ?? [:]))
+                    var result = self.runStep(tool, Args(step["arguments"] as? [String: Any] ?? [:]), epoch: start)
                     result.text = result.text.map { "\(index + 1). \(name): \($0)" }
                     combined.append(result)
                     if result.isError, stopOnError {
@@ -549,13 +946,179 @@ final class ToolRegistry {
         return name.isEmpty ? role : "\(role) \"\(name.cell(limit: 50))\""
     }
 
-    /// What's under a point, so an agent can tell whether it hit what it meant to.
-    private static func elementAt(_ point: CGPoint) -> String {
+    /// What's under a point, so an agent can tell whether it hit what it meant to. In the background that's in the
+    /// target app's window, even where another window covers it.
+    private static func elementAt(_ point: CGPoint, route: Route) -> String {
         guard Input.isTrusted else { return "" }
         var element: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &element) == .success,
+        let root: AXUIElement
+        if case let .background(window) = route { root = AXUIElementCreateApplication(window.pid) } else { root = AXUIElementCreateSystemWide() }
+        guard AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &element) == .success,
               let element else { return "" }
         return " (on \(AXUI.shared.id(for: element)) \(label(element)))"
+    }
+
+    // MARK: Turns and delivery
+
+    /// How a pointer action reaches its app.
+    enum Route {
+        /// Straight to this window, without the shared pointer.
+        case background(WindowRef)
+        /// With the shared pointer, at the front.
+        case foreground
+    }
+
+    /// Whether a look names an app, which puts it in that app's window's own pixels.
+    private static func scoped(_ args: Args) -> Bool {
+        args.nonEmpty("app") != nil && Settings.shared.workInBackground
+    }
+
+    private static func requestedDelivery(_ args: Args) throws -> String {
+        let delivery = args.string("delivery") ?? "auto"
+        guard ["auto", "background", "foreground"].contains(delivery) else {
+            throw ToolError("delivery must be auto, background or foreground.")
+        }
+        if delivery == "background", !Settings.shared.workInBackground {
+            throw ToolError("Working in the background is turned off in Baymac's settings. Use delivery=foreground.")
+        }
+        return delivery
+    }
+
+    /// Whether keys go straight to their app, rather than to the front with the shared keyboard.
+    private static func inBackground(_ args: Args, hasTarget: Bool) -> Bool {
+        let delivery = (try? requestedDelivery(args)) ?? "auto"
+        if delivery == "foreground" || !Settings.shared.workInBackground { return false }
+        return delivery == "background" || hasTarget
+    }
+
+    /// Picks how a pointer action at `point` reaches its app: the window the agent is looking at, the element's
+    /// window, or whatever window is on top there. The menu bar, the Dock and Baymac's own windows need the pointer.
+    private static func route(_ args: Args, at point: CGPoint, element: AXUIElement?) throws -> Route {
+        let delivery = try requestedDelivery(args)
+        if delivery == "foreground" || !Settings.shared.workInBackground { return .foreground }
+        var window: WindowRef?
+        if let element {
+            window = Windows.window(of: element)
+        } else if let scoped = Screen.shared.mappingForInput().window {
+            window = Windows.info(scoped.id) ?? scoped
+        } else {
+            window = Windows.topmost(at: point)
+        }
+        if let window, window.frame.insetBy(dx: -2, dy: -2).contains(point), Windows.takesBackgroundInput(window) {
+            return .background(window)
+        }
+        if delivery == "background" {
+            throw ToolError("Baymac can't reach that point without the shared pointer (it isn't inside an app's window, or the "
+                + "app doesn't take input in the background). Use delivery=foreground.")
+        }
+        return .foreground
+    }
+
+    /// Waits its turn for a pointer action: the shared pointer needs the person to pause and no other agent on it;
+    /// the background needs only the app, and the person's pause only when the app is the one they're using.
+    private static func claim(_ route: Route, app: pid_t?) throws {
+        switch route {
+        case let .background(window):
+            try Turns.shared.claim([.app(window.pid)], for: .current, waitForPerson: window.pid == BackgroundInput.frontmostPID())
+        case .foreground:
+            var resources: Set<Turns.Resource> = [.pointer]
+            let target = app ?? BackgroundInput.frontmostPID()
+            if let target { resources.insert(.app(target)) }
+            try Turns.shared.claim(resources, for: .current, waitForPerson: true)
+        }
+    }
+
+    /// Takes a turn on one app, for work that doesn't use the pointer, such as accessibility actions.
+    private static func claimApp(_ pid: pid_t) throws {
+        try Turns.shared.claim([.app(pid)], for: .current, waitForPerson: pid == BackgroundInput.frontmostPID())
+    }
+
+    /// Clicks along a route; returns how, for the result.
+    private static func click(_ route: Route, at point: CGPoint, element: AXUIElement?, button: CGMouseButton, count: Int,
+                              modifiers: [KeyCombo.Modifier]) throws -> String {
+        switch route {
+        case let .background(window):
+            BackgroundInput.guarded(target: window.pid) {
+                BackgroundInput.click(window, at: point, button: button, count: count, modifiers: modifiers)
+            }
+            return " in \(window.appName), in the background"
+        case .foreground:
+            try uncover(at: point, element: element)
+            Input.click(at: point, button: button, count: count, modifiers: modifiers)
+            return ""
+        }
+    }
+
+    /// Before the shared pointer acts on the window the agent means (the element's, or the one its screenshot
+    /// shows), brings that window up if another app's window covers the spot, so the pointer doesn't land there.
+    private static func uncover(at point: CGPoint, element: AXUIElement?) throws {
+        guard let intended = element.flatMap(Windows.window(of:)) ?? Screen.shared.mappingForInput().window,
+              let top = Windows.topmost(at: point), top.pid != intended.pid else { return }
+        if let app = NSRunningApplication(processIdentifier: intended.pid) { Apps.bringForward(app) }
+        let windows = AXUI.value(AXUIElementCreateApplication(intended.pid), kAXWindowsAttribute) as? [AXUIElement] ?? []
+        for window in windows where Windows.id(of: window) == intended.id {
+            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        }
+        for _ in 0..<15 {
+            delay(0.1)
+            if Windows.topmost(at: point)?.pid == intended.pid { return }
+        }
+        throw ToolError("That spot is covered by \(top.appName)'s window, and \(intended.appName) couldn't be brought in front "
+            + "of it, so nothing was clicked.")
+    }
+
+    /// Pastes into an app in the background, through the clipboard, which it then puts back.
+    private static func pasteInBackground(_ text: String, pid: pid_t, window: WindowRef?) {
+        let previous = Apps.readClipboard()
+        Apps.writeClipboard(text)
+        delay(0.05)
+        let combo = KeyCombo.parse("cmd+v")!
+        if let window { BackgroundInput.focus(window) }
+        if AXUI.shared.pressMenuShortcut(combo, pid: pid) == nil {
+            BackgroundInput.press(combo, times: 1, pid: pid, window: window)
+        }
+        delay(0.4)
+        if !previous.isEmpty { Apps.writeClipboard(previous) }
+    }
+
+    // MARK: Audio
+
+    private static func requireSpeech() throws {
+        guard Settings.shared.allowSpeech else { throw ToolError("Talking is turned off in Baymac's settings.") }
+    }
+
+    /// The bytes of play_audio: base64 data, or a fetched URL, up to 25 MB.
+    private static func audioData(_ args: Args) throws -> Data {
+        let limit = 25 * 1024 * 1024
+        if var text = args.nonEmpty("data") {
+            if text.hasPrefix("data:"), let comma = text.firstIndex(of: ",") { text = String(text[text.index(after: comma)...]) }
+            guard let data = Data(base64Encoded: text, options: .ignoreUnknownCharacters), !data.isEmpty else {
+                throw ToolError("data isn't valid base64.")
+            }
+            return data
+        }
+        guard let address = args.nonEmpty("url") else { throw ToolError("Give the audio as data (base64) or url.") }
+        guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+            throw ToolError("url must be an http or https address.")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.setValue("Baymac", forHTTPHeaderField: "User-Agent")
+        let done = DispatchSemaphore(value: 0)
+        var body: Data?
+        var failure: String?
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            defer { done.signal() }
+            if let error { failure = error.localizedDescription; return }
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                failure = "the server answered \(http.statusCode)"; return
+            }
+            body = data
+        }.resume()
+        if done.wait(timeout: .now() + 35) == .timedOut { throw ToolError("Fetching the audio timed out.") }
+        if let failure { throw ToolError("Couldn't fetch the audio: \(failure).") }
+        guard let body, !body.isEmpty else { throw ToolError("The address returned no audio.") }
+        guard body.count <= limit else { throw ToolError("That audio is over 25 MB.") }
+        return body
     }
 
     /// Gives an element keyboard focus, by accessibility when it can, else by clicking it.

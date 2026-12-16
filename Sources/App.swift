@@ -99,6 +99,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         if settings.serverOn { startServer() }
+        watchForThePerson()
 
         if releaseUpdates != nil {
             checkForUpdates()
@@ -116,6 +117,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if !settings.hasLaunched || volume != nil && !Permissions.allGranted {
             settings.hasLaunched = true
             showOnboarding()
+        }
+    }
+
+    /// Notices the person's own mouse and keyboard, so agents wait their turn. That needs Accessibility, so until it's
+    /// granted, try again every few seconds.
+    private func watchForThePerson() {
+        Turns.shared.startWatching()
+        guard !Turns.shared.isWatching else { return }
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { timer in
+            Turns.shared.startWatching()
+            if Turns.shared.isWatching { timer.invalidate() }
         }
     }
 
@@ -333,6 +345,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 menu.addItem(entry)
             }
         }
+        if Voice.shared.isBusy {
+            let hush = item("Stop Talking", #selector(stopTalking))
+            hush.image = symbol("speaker.slash", tint: .secondaryLabelColor)
+            menu.addItem(hush)
+        }
         shownActivityDate = activity.first?.date
         let history = item("Recent Activity", nil, submenu: activityMenu())
         history.tag = 1
@@ -345,13 +362,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item("Quit Baymac", #selector(quit), key: "q"))
     }
 
+    @objc private func stopTalking() {
+        Voice.shared.stop()
+    }
+
     private func clientTitle(_ client: ConnectedClient) -> NSAttributedString {
         let name = client.name == "codex-mcp-client" ? "Codex" : client.name.cell(limit: 30)
         let title = NSMutableAttributedString(string: name, attributes: [.font: NSFont.menuFont(ofSize: 0)])
         let seconds = Int(Date().timeIntervalSince(client.lastSeen))
         let age = seconds < 5 ? "now" : seconds < 60 ? "\(seconds)s ago" : "1m ago"
         let route = client.via == "tunnel" ? "Remote" : "Direct"
-        title.append(NSAttributedString(string: "   \(route) · \(age)", attributes: [
+        let using = Turns.shared.current().filter { $0.0.key == client.key }.map(\.1)
+        let doing = using.isEmpty ? "" : " · using " + using.joined(separator: ", ")
+        title.append(NSAttributedString(string: "   \(route) · \(age)\(doing)", attributes: [
             .font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
         ]))
         return title

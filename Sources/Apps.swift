@@ -74,6 +74,55 @@ enum Apps {
         throw ToolError("Couldn't find an app called \"\(name)\". Use its name as in /Applications, or its bundle id.")
     }
 
+    /// Opens an app without bringing it forward, so the person's app stays in front. Some apps put themselves in
+    /// front as they launch; then the person's app goes back in front, unless the person has started using the new one.
+    static func openInBackground(app name: String) throws -> String {
+        if let running = try? resolve(name), !running.isTerminated, Windows.main(of: running.processIdentifier) != nil {
+            return "\(running.localizedName ?? name) is already open, in the \(running.isActive ? "front" : "background"). "
+                + "get_ui_state with app shows it."
+        }
+        for flag in ["-a", "-b"] {
+            let prior = BackgroundInput.frontmostPID()
+            let start = Turns.now
+            let result = run("/usr/bin/open", ["-g", flag, name], timeout: 20)
+            guard result.status == 0 else { continue }
+            var target: NSRunningApplication?
+            for _ in 0..<50 {
+                if target == nil { target = try? resolve(name) }
+                if let target, Windows.main(of: target.processIdentifier) != nil { break }
+                delay(0.1)
+            }
+            let shown = target?.localizedName ?? name
+            if let target, let prior, prior != target.processIdentifier,
+               BackgroundInput.frontmostPID() == target.processIdentifier, !Turns.shared.personActed(since: start),
+               let previous = NSRunningApplication(processIdentifier: prior) {
+                bringForward(previous)
+            }
+            let window = target.flatMap { Windows.main(of: $0.processIdentifier) } != nil
+                ? "get_ui_state with app shows its window." : "It has no window yet; wait a moment, then get_ui_state with app."
+            return "Opened \(shown) in the background; the person's app stays in front. \(window)"
+        }
+        throw ToolError("Couldn't find an app called \"\(name)\". Use its name as in /Applications, or its bundle id.")
+    }
+
+    /// Opens a URL or file without bringing its app forward.
+    static func openInBackground(target: String, with app: String?) throws -> String {
+        var arguments = ["-g"]
+        if let app, !app.isEmpty { arguments += ["-a", app] }
+        let expanded = (target as NSString).expandingTildeInPath
+        arguments.append(target.contains("://") ? target : expanded)
+        let prior = BackgroundInput.frontmostPID()
+        let start = Turns.now
+        let result = run("/usr/bin/open", arguments, timeout: 20)
+        guard result.status == 0 else { throw ToolError("open failed: \(result.output.cell(limit: 300))") }
+        delay(0.6)
+        if let prior, BackgroundInput.frontmostPID() != prior, !Turns.shared.personActed(since: start),
+           let previous = NSRunningApplication(processIdentifier: prior) {
+            bringForward(previous)
+        }
+        return "Opened \(target)\(app.map { " in \($0)" } ?? "") in the background; the person's app stays in front."
+    }
+
     /// Makes an app frontmost, with the accessibility switch as a fallback when activation is refused.
     static func bringForward(_ app: NSRunningApplication) {
         onMain {

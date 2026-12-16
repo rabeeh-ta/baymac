@@ -29,6 +29,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     // General
     private let scriptsBox = NSButton()
     private let cursorBox = NSButton()
+    private let backgroundBox = NSButton()
+    private let returnBox = NSButton()
+    private let speechBox = NSButton()
+    private let captionsBox = NSButton()
     private let loginBox = NSButton()
     private let accessibilityRow = NSStackView()
     private let screenRow = NSStackView()
@@ -173,6 +177,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     private func generalTab() -> NSView {
         configureCheckbox(scriptsBox, "Let agents run shell commands and AppleScript", #selector(toggleScripts))
         configureCheckbox(cursorBox, "Show where agents point", #selector(toggleCursor))
+        configureCheckbox(backgroundBox, "Let agents work in the background", #selector(toggleBackground))
+        configureCheckbox(returnBox, "Put my pointer back after an agent uses it", #selector(toggleReturn))
+        configureCheckbox(speechBox, "Let agents talk to me", #selector(toggleSpeech))
+        configureCheckbox(captionsBox, "Show captions while they talk", #selector(toggleCaptions))
         configureCheckbox(loginBox, "Open Baymac when I log in", #selector(toggleLogin))
         loginBox.isHidden = !LoginItem.isAvailable
         for row in [accessibilityRow, screenRow] {
@@ -198,6 +206,17 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
             cursorBox,
             UI.paragraph("A blue Baymac pointer glides to each spot an agent moves, clicks, drags or scrolls, so you can tell its "
                 + "clicks from yours. Screenshots leave it out.", width: Self.width - 20, size: 11.5).indented(20),
+            UI.separator().fixedWidth(Self.width),
+            section("Sharing the Mac"),
+            backgroundBox,
+            UI.paragraph("Agents click and type straight into an app's window, even behind yours, while you keep your pointer "
+                + "and keyboard. Where an app needs the real pointer, the agent waits until you pause.",
+                width: Self.width - 20, size: 11.5).indented(20),
+            returnBox,
+            speechBox,
+            UI.paragraph("Agents can speak and play audio through your speakers, to explain what they're doing.",
+                width: Self.width - 20, size: 11.5).indented(20),
+            captionsBox.indented(20),
             UI.separator().fixedWidth(Self.width),
             loginBox,
             UI.separator().fixedWidth(Self.width),
@@ -337,6 +356,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         // General
         scriptsBox.state = settings.allowScripts ? .on : .off
         cursorBox.state = settings.showAgentCursor ? .on : .off
+        backgroundBox.state = settings.workInBackground ? .on : .off
+        returnBox.state = settings.returnPointer ? .on : .off
+        speechBox.state = settings.allowSpeech ? .on : .off
+        captionsBox.state = settings.showCaptions ? .on : .off
+        captionsBox.isEnabled = settings.allowSpeech
         loginBox.state = LoginItem.isEnabled ? .on : .off
         let accessibility = Permissions.accessibility
         let screen = Permissions.screenRecording
@@ -451,6 +475,27 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
     @objc private func toggleCursor() {
         Settings.shared.showAgentCursor = cursorBox.state == .on
+        refresh()
+    }
+
+    @objc private func toggleBackground() {
+        Settings.shared.workInBackground = backgroundBox.state == .on
+        refresh()
+    }
+
+    @objc private func toggleReturn() {
+        Settings.shared.returnPointer = returnBox.state == .on
+        refresh()
+    }
+
+    @objc private func toggleSpeech() {
+        Settings.shared.allowSpeech = speechBox.state == .on
+        if !Settings.shared.allowSpeech { Voice.shared.stop() }
+        refresh()
+    }
+
+    @objc private func toggleCaptions() {
+        Settings.shared.showCaptions = captionsBox.state == .on
         refresh()
     }
 

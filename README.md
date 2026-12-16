@@ -6,7 +6,7 @@
 
 <p align="center">Let your AI agents use your Mac the way you do.</p>
 
-Baymac is a macOS menu bar app that runs an MCP server on your Mac. Any agent that speaks MCP (Claude Code, Codex, Cursor, VS Code, Claude.ai, ChatGPT) can read what's on screen, click, type, scroll and take screenshots, in any app. It reads each window's accessibility tree, so agents see buttons and text fields by name instead of guessing from pixels, and it falls back to screenshots when they need to look. The download is under **1 MB**: native Swift, no dependencies.
+Baymac is a macOS menu bar app that runs an MCP server on your Mac. Any agent that speaks MCP (Claude Code, Codex, Cursor, VS Code, Claude.ai, ChatGPT) can read what's on screen, click, type, scroll and take screenshots, in any app. It reads each window's accessibility tree, so agents see buttons and text fields by name instead of guessing from pixels, and it falls back to screenshots when they need to look. The download is about **1 MB**: native Swift, no dependencies.
 
 [Website](https://rabeeh-ta.github.io/baymac/) · [How it works](https://rabeeh-ta.github.io/baymac/how-it-works.html) · **[Download Baymac.dmg](https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg)** · macOS 11+, Apple silicon and Intel
 
@@ -25,6 +25,16 @@ claude mcp add --scope user --transport http baymac http://127.0.0.1:47823/mcp \
 
 The menu bar shows whether Baymac is on, which agents are connected and what they did recently. The robot glances sideways while an agent is acting, and a blue **Baymac** pointer glides to each spot an agent clicks, drags or scrolls, so you can tell its clicks from yours. Agents' screenshots leave it out; turn it off in Settings › General.
 
+## Share the Mac
+
+You and your agents can use the Mac at the same time.
+
+- **Agents work in the background.** When an agent names an app, Baymac shows it that app's window alone, even behind yours, and sends its clicks, typing, scrolls and drags straight to that window. Your pointer stays put, your keyboard keeps typing into your app, and your app stays in front. Apps open in the background too.
+- **Agents take turns.** Some things need the one shared pointer and keyboard: the menu bar, the Dock, system shortcuts, hover menus, drags between apps, and the few apps that ignore background input. For those, Baymac waits until you pause, then puts your pointer back where you left it. If two agents want the same app, the second waits for the first. An agent that waits too long is told who's busy, and that nothing was done.
+- **Agents can talk.** An agent can speak to you in a natural system voice with captions, play audio it sends (its own text-to-speech, streamed in pieces), and point things out on screen without clicking them. Ask one to walk you through an app, and it explains each step out loud as it goes. **Stop Talking** in the menu silences it.
+
+Turn any of these off in Settings › General. Background input relies on private macOS interfaces, after the approach of [Cua Driver](https://github.com/trycua/cua) and [kwwk-computer-use-core](https://github.com/EYHN/kwwk-computer-use-core) (both MIT). If a macOS update removes those, Baymac uses the public equivalents, which some apps ignore; `delivery: "foreground"` always works.
+
 ## Reach it from elsewhere
 
 - **This Mac**: `http://127.0.0.1:47823/mcp`, the default.
@@ -39,6 +49,7 @@ Every request needs the token. Anyone with the address and token can control you
 |---|---|
 | See | `get_ui_state`, `find_elements`, `get_element`, `screenshot`, `zoom`, `list_apps` |
 | Act | `click`, `type_text`, `press_key`, `set_value`, `perform_action`, `scroll`, `drag`, `mouse_move` |
+| Talk and show | `say`, `play_audio`, `stop_audio`, `list_voices`, `point_at` |
 | Apps and system | `open_app`, `open_url`, `read_clipboard`, `write_clipboard`, `wait`, `batch` |
 | Optional | `run_shell`, `run_applescript` (turn off in Settings › General) |
 

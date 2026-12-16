@@ -10,9 +10,12 @@ struct Display {
     let frame: CGRect
 }
 
-/// How screenshot pixels map to the screen. Every coordinate an agent sees or sends is in these pixels.
+/// How screenshot pixels map to the screen. Every coordinate an agent sees or sends is in these pixels. The
+/// image is a whole display, or one app's window alone (as it looks even when other windows cover it).
 struct ScreenMapping {
     let display: Display
+    /// Set when the image is this one window.
+    let window: WindowRef?
     /// Image pixels per screen point.
     let scale: CGFloat
 
@@ -21,29 +24,33 @@ struct ScreenMapping {
     static let maxEdge: CGFloat = 1568
     static let maxPixels: CGFloat = 1_150_000
 
-    init(display: Display) {
-        let frame = display.frame
+    init(display: Display, window: WindowRef? = nil) {
+        let frame = window?.frame ?? display.frame
         let byEdge = Self.maxEdge / max(frame.width, frame.height, 1)
         let byArea = (Self.maxPixels / max(frame.width * frame.height, 1)).squareRoot()
         self.display = display
+        self.window = window
         self.scale = min(1, byEdge, byArea)
     }
 
+    /// The part of the screen the image shows, in global points.
+    var area: CGRect { window?.frame ?? display.frame }
+
     var imageSize: CGSize {
-        CGSize(width: (display.frame.width * scale).rounded(), height: (display.frame.height * scale).rounded())
+        CGSize(width: (area.width * scale).rounded(), height: (area.height * scale).rounded())
     }
 
-    /// Image pixel to global point, kept on the display.
+    /// Image pixel to global point, kept inside the image.
     func screenPoint(_ x: Double, _ y: Double) -> CGPoint {
-        let frame = display.frame
+        let frame = area
         let px = frame.minX + CGFloat(x) / scale
         let py = frame.minY + CGFloat(y) / scale
         return CGPoint(x: min(max(px, frame.minX), frame.maxX - 1), y: min(max(py, frame.minY), frame.maxY - 1))
     }
 
     func imagePoint(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: ((point.x - display.frame.minX) * scale).rounded(),
-                y: ((point.y - display.frame.minY) * scale).rounded())
+        CGPoint(x: ((point.x - area.minX) * scale).rounded(),
+                y: ((point.y - area.minY) * scale).rounded())
     }
 
     func imageRect(_ rect: CGRect) -> CGRect {
@@ -53,6 +60,11 @@ struct ScreenMapping {
 
     var description: String {
         let size = imageSize
+        if let window {
+            let title = window.title.isEmpty ? "" : " \"\(window.title.cell(limit: 60))\""
+            return "window\(title) of \(window.appName) · coordinates are pixels of its \(Int(size.width))x\(Int(size.height)) "
+                + "screenshot, which shows that window alone, even when other windows cover it"
+        }
         return "display \"\(display.name)\" · coordinates are pixels of its \(Int(size.width))x\(Int(size.height)) screenshot"
     }
 }
@@ -70,7 +82,8 @@ final class Screen {
 
     private let lock = NSLock()
     private var pinnedDisplayID: CGDirectDisplayID?
-    private var lastMapping: ScreenMapping?
+    /// Each agent's latest screenshot or UI state, which its coordinates refer to.
+    private var lastMappings: [String: ScreenMapping] = [:]
 
     func displays() -> [Display] {
         var count: UInt32 = 0
@@ -110,19 +123,36 @@ final class Screen {
     /// The mapping a screenshot taken now would have; it becomes the one coordinates refer to.
     @discardableResult
     func currentMapping(near point: CGPoint? = nil) -> ScreenMapping {
-        let mapping = ScreenMapping(display: targetDisplay(near: point))
+        remember(ScreenMapping(display: targetDisplay(near: point)))
+    }
+
+    /// The mapping for a screenshot of one window; it becomes the one the agent's coordinates refer to.
+    @discardableResult
+    func windowMapping(_ window: WindowRef) -> ScreenMapping {
+        let center = CGPoint(x: window.frame.midX, y: window.frame.midY)
+        let display = displays().first { $0.frame.contains(center) } ?? targetDisplay(near: center)
+        return remember(ScreenMapping(display: display, window: window))
+    }
+
+    private func remember(_ mapping: ScreenMapping) -> ScreenMapping {
         lock.lock()
-        lastMapping = mapping
+        lastMappings[Caller.current.key] = mapping
         lock.unlock()
         return mapping
     }
 
-    /// The mapping of the latest screenshot or UI state, which incoming coordinates refer to.
+    /// The mapping of this agent's latest screenshot or UI state, which its coordinates refer to.
     func mappingForInput() -> ScreenMapping {
         lock.lock()
-        let mapping = lastMapping
+        let mapping = lastMappings[Caller.current.key]
         lock.unlock()
-        return mapping ?? currentMapping()
+        guard let mapping else { return currentMapping() }
+        // A window moves; keep its pixels on the window rather than on where it used to be.
+        if let window = mapping.window, let moved = Windows.info(window.id), moved.frame.size == window.frame.size,
+           moved.frame.origin != window.frame.origin {
+            return remember(ScreenMapping(display: mapping.display, window: moved))
+        }
+        return mapping
     }
 
     func pin(_ display: Display?) {
@@ -157,17 +187,27 @@ final class Screen {
         }
     }
 
-    /// The whole display, scaled to the mapping, as JPEG, optionally with boxes drawn on it.
+    /// The display or window, scaled to the mapping, as JPEG, optionally with boxes drawn on it.
     func screenshot(_ mapping: ScreenMapping, annotations: [Annotation] = []) throws -> Data {
         try Self.requireRecording()
-        let image = try capture(rect: mapping.display.frame)
+        let image = try mapping.window.map(Windows.capture) ?? capture(rect: mapping.display.frame)
         return try render(image, size: mapping.imageSize, annotations: annotations, mapping: mapping)
     }
 
-    /// Part of the screen at up to its full resolution, within the image limits.
-    func zoom(rect: CGRect) throws -> (Data, CGSize) {
+    /// Part of the screen, or of the mapping's window, at up to its full resolution, within the image limits.
+    func zoom(rect: CGRect, in mapping: ScreenMapping) throws -> (Data, CGSize) {
         try Self.requireRecording()
-        let image = try capture(rect: rect)
+        var image: CGImage
+        if let window = mapping.window {
+            let whole = try Windows.capture(window)
+            let pixels = CGFloat(whole.width) / max(window.frame.width, 1)
+            let crop = CGRect(x: (rect.minX - window.frame.minX) * pixels, y: (rect.minY - window.frame.minY) * pixels,
+                              width: rect.width * pixels, height: rect.height * pixels).integral
+            guard let part = whole.cropping(to: crop) else { throw ToolError("That region is outside the window.") }
+            image = part
+        } else {
+            image = try capture(rect: rect)
+        }
         let width = CGFloat(image.width), height = CGFloat(image.height)
         let fit = min(1, ScreenMapping.maxEdge / max(width, height), (ScreenMapping.maxPixels / (width * height)).squareRoot())
         let size = CGSize(width: max(1, (width * fit).rounded()), height: max(1, (height * fit).rounded()))
@@ -175,12 +215,17 @@ final class Screen {
     }
 
     private func capture(rect: CGRect) throws -> CGImage {
+        let area = [rect.minX, rect.minY, rect.width, rect.height].map { String(Int($0.rounded())) }.joined(separator: ",")
+        return try Self.runScreencapture(["-x", "-t", "png", "-R", area])
+    }
+
+    /// Runs screencapture with `arguments` and the output file, and decodes what it wrote.
+    static func runScreencapture(_ arguments: [String]) throws -> CGImage {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("baymac-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: file) }
-        let area = [rect.minX, rect.minY, rect.width, rect.height].map { String(Int($0.rounded())) }.joined(separator: ",")
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-t", "png", "-R", area, file.path]
+        process.arguments = arguments + [file.path]
         process.standardError = FileHandle.nullDevice
         do {
             try process.run()

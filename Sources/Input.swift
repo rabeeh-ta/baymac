@@ -122,6 +122,8 @@ enum Input {
     }
 
     static func click(at point: CGPoint, button: CGMouseButton, count: Int, modifiers: [KeyCombo.Modifier]) {
+        let home = PointerHome()
+        defer { home.restore() }
         let (down, up): (CGEventType, CGEventType)
         switch button {
         case .right: (down, up) = (.rightMouseDown, .rightMouseUp)
@@ -145,6 +147,8 @@ enum Input {
     }
 
     static func drag(from start: CGPoint, to end: CGPoint, modifiers: [KeyCombo.Modifier] = []) {
+        let home = PointerHome()
+        defer { home.restore() }
         let flags = modifiers.reduce(into: CGEventFlags()) { $0.insert($1.flag) }
         AgentCursor.shared.moveTo(start)
         post(.mouseMoved, at: start)
@@ -168,6 +172,8 @@ enum Input {
 
     /// Wheel notches at a point. Positive `dy` scrolls content down (as dragging a scrollbar down).
     static func scroll(at point: CGPoint, dx: Int, dy: Int) {
+        let home = PointerHome()
+        defer { home.restore() }
         AgentCursor.shared.moveTo(point)
         post(.mouseMoved, at: point)
         delay(0.04)
@@ -175,14 +181,19 @@ enum Input {
         for index in 0..<notches {
             let vertical = index < abs(dy) ? Int32(-dy.signum() * 3) : 0
             let horizontal = index < abs(dx) ? Int32(-dx.signum() * 3) : 0
-            CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: vertical,
-                    wheel2: horizontal, wheel3: 0)?.post(tap: .cghidEventTap)
+            let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: vertical,
+                                wheel2: horizontal, wheel3: 0)
+            event?.setIntegerValueField(.eventSourceUserData, value: Turns.eventTag)
+            event?.post(tap: .cghidEventTap)
             delay(0.012)
         }
         delay(0.2)
     }
 
-    static func type(_ text: String) {
+    /// Types into whatever has keyboard focus. Stops, and throws, if the person starts typing or clicking.
+    static func type(_ text: String) throws {
+        let start = Turns.now
+        var typed = 0
         var pending = ""
         func flush() {
             guard !pending.isEmpty else { return }
@@ -193,6 +204,7 @@ enum Input {
                 for isDown in [true, false] {
                     let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: isDown)
                     event?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+                    event?.setIntegerValueField(.eventSourceUserData, value: Turns.eventTag)
                     event?.post(tap: .cghidEventTap)
                 }
                 delay(0.008)
@@ -200,6 +212,12 @@ enum Input {
             pending = ""
         }
         for character in text {
+            if Turns.shared.personActed(since: start) {
+                flush()
+                throw ToolError("Stopped after \(typed) of \(text.count) characters: the person started using the mouse or keyboard. "
+                    + "Look again before carrying on, or work in the background by passing app.")
+            }
+            typed += 1
             switch character {
             case "\n", "\r\n", "\r":
                 flush()
@@ -255,6 +273,7 @@ enum Input {
     private static func postKey(_ keyCode: CGKeyCode, isDown: Bool, flags: CGEventFlags) {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: isDown)
         event?.flags = flags
+        event?.setIntegerValueField(.eventSourceUserData, value: Turns.eventTag)
         event?.post(tap: .cghidEventTap)
     }
 
@@ -263,7 +282,21 @@ enum Input {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
                                   mouseButton: button) else { return }
         event.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+        event.setIntegerValueField(.eventSourceUserData, value: Turns.eventTag)
         event.flags = flags
         event.post(tap: .cghidEventTap)
+    }
+}
+
+/// Where the person's pointer was before an agent borrowed it, to put it back afterwards, unless the person
+/// moved it meanwhile.
+private struct PointerHome {
+    let point = Input.cursor
+    let since = Turns.now
+
+    func restore() {
+        guard Settings.shared.returnPointer, !Turns.shared.personActed(since: since) else { return }
+        CGWarpMouseCursorPosition(point)
+        CGAssociateMouseAndMouseCursorPosition(1)
     }
 }

@@ -143,6 +143,8 @@ final class AXUI {
     struct Options {
         var includeOffscreen = false
         var includeMenuBar = false
+        /// Bounds in pixels of a screenshot of the app's window alone, rather than of the whole display.
+        var scopeToWindow = false
         var maxNodes = 400
         var timeLimit: TimeInterval = 6
     }
@@ -447,8 +449,7 @@ final class AXUI {
         let focusedWindow = Self.value(app, kAXFocusedWindowAttribute).flatMap {
             CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil
         }
-        let windowFrame = focusedWindow.flatMap(Self.frame)
-        let mapping = Screen.shared.currentMapping(near: windowFrame.map { CGPoint(x: $0.midX, y: $0.midY) })
+        let mapping = self.mapping(for: pid, scoped: options.scopeToWindow)
         let screens = Screen.shared.displays().map(\.frame).reduce(CGRect.null) { $0.union($1) }
 
         var children = Self.value(app, kAXChildrenAttribute) as? [AXUIElement] ?? []
@@ -457,7 +458,9 @@ final class AXUI {
         }
         var menuBar: AXUIElement?
         let state = Walk(options: options, mapping: mapping, annotate: false, search: nil)
-        state.focused = Self.focusedElement()
+        // The app's own focus, which is where keys sent to it go, whether or not it's in front.
+        let focusedInApp = Self.focusedElement(in: app)
+        state.focused = focusedInApp
         for child in children {
             let role = Self.string(child, kAXRoleAttribute) ?? ""
             if role == "AXMenuBar" {
@@ -476,7 +479,7 @@ final class AXUI {
                 + (running.isActive ? " · frontmost" : ""),
             mapping.description,
         ]
-        if let focused = Self.focusedElement(), let pidOfFocused = Self.pid(of: focused), pidOfFocused == pid {
+        if let focused = focusedInApp {
             let role = Self.shortRole(Self.string(focused, kAXRoleAttribute) ?? "", subrole: Self.string(focused, kAXSubroleAttribute) ?? "")
             header.append("keyboard focus: \(id(for: focused)) \(role)")
         }
@@ -542,12 +545,12 @@ final class AXUI {
     }
 
     /// Elements whose text matches, across the whole app, menus and offscreen parts included.
-    func find(app running: NSRunningApplication, query: String, role: String?, limit: Int) throws -> Snapshot {
+    func find(app running: NSRunningApplication, query: String, role: String?, limit: Int, scoped: Bool) throws -> Snapshot {
         try Self.requireTrusted()
         let pid = running.processIdentifier
         let app = AXUIElementCreateApplication(pid)
         prepare(app, pid: pid)
-        let mapping = Screen.shared.currentMapping(near: Self.focusedWindowFrame(pid: pid).map { CGPoint(x: $0.midX, y: $0.midY) })
+        let mapping = self.mapping(for: pid, scoped: scoped)
         let needle = query.lowercased()
         let roleNeedle = role?.lowercased().replacingOccurrences(of: "ax", with: "", options: .anchored)
         var options = Options()
@@ -579,7 +582,18 @@ final class AXUI {
         return Snapshot(header: header, rows: rows, footer: footer, mapping: mapping)
     }
 
+    /// What a look at an app measures in: its window alone when `scoped` (and it has one), else its display.
+    private func mapping(for pid: pid_t, scoped: Bool) -> ScreenMapping {
+        if scoped, let window = Windows.main(of: pid) { return Screen.shared.windowMapping(window) }
+        return Screen.shared.currentMapping(near: Self.focusedWindowFrame(pid: pid).map { CGPoint(x: $0.midX, y: $0.midY) })
+    }
+
     // MARK: Element details and actions
+
+    static func focusedElement(in app: AXUIElement) -> AXUIElement? {
+        guard let value = value(app, kAXFocusedUIElementAttribute), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
 
     static func focusedElement() -> AXUIElement? {
         guard let value = value(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute),
@@ -676,6 +690,40 @@ final class AXUI {
         guard error == .success else { throw ToolError("\(Self.shortAction(action)) on \(id) failed: \(Self.describe(error)).") }
         delay(0.2)
         return "Performed \(Self.shortAction(action)) on \(id)."
+    }
+
+    /// Presses the menu item whose keyboard shortcut is `combo`, as the shortcut would, but through accessibility:
+    /// shortcuts sent to an app in the background don't reach its menus. Returns the item's title, or nil when no
+    /// enabled item has that shortcut.
+    func pressMenuShortcut(_ combo: KeyCombo, pid: pid_t) -> String? {
+        guard let code = combo.keyCode, let character = KeyCombo.usCharacter(for: code),
+              !combo.modifiers.contains(.function) else { return nil }
+        // AXMenuItemCmdModifiers: 1 shift, 2 option, 4 control, 8 no command.
+        var wanted = 0
+        if combo.modifiers.contains(.shift) { wanted |= 1 }
+        if combo.modifiers.contains(.option) { wanted |= 2 }
+        if combo.modifiers.contains(.control) { wanted |= 4 }
+        if !combo.modifiers.contains(.command) { wanted |= 8 }
+        let app = AXUIElementCreateApplication(pid)
+        guard let bar = Self.value(app, kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
+        var stack: [(AXUIElement, Int)] = (Self.value(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement] ?? []).map { ($0, 0) }
+        var visited = 0
+        let deadline = Date().addingTimeInterval(3)
+        while let (element, depth) = stack.popLast(), visited < 4000, Date() < deadline {
+            visited += 1
+            if Self.string(element, kAXRoleAttribute) == kAXMenuItemRole as String,
+               let key = Self.string(element, "AXMenuItemCmdChar"), key.uppercased() == character.uppercased(),
+               (Self.value(element, "AXMenuItemCmdModifiers") as? NSNumber)?.intValue ?? 0 == wanted,
+               (Self.value(element, kAXEnabledAttribute) as? Bool) != false,
+               AXUIElementPerformAction(element, kAXPressAction as CFString) == .success {
+                return Self.string(element, kAXTitleAttribute) ?? character
+            }
+            guard depth < 6 else { continue }
+            for child in Self.value(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+                stack.append((child, depth + 1))
+            }
+        }
+        return nil
     }
 
     func press(_ element: AXUIElement) -> Bool {

@@ -28,6 +28,7 @@ final class AgentCursor {
     func moveTo(_ point: CGPoint) {
         guard enabled else { return }
         let glided = onMain { () -> Bool in
+            setLabel(nil)
             // Set off from where the agent last pointed, or else from the person's own pointer.
             let start = tip ?? Input.cursor
             show(at: start)
@@ -42,6 +43,20 @@ final class AgentCursor {
     func follow(_ point: CGPoint) {
         guard enabled else { return }
         DispatchQueue.main.async { [self] in show(at: point) }
+    }
+
+    /// Glides to `point` to show the person something, with `note` on its label instead of "Baymac", and stays for
+    /// `linger` seconds. point_at asks for this on purpose, so it shows even when the pointer is turned off for actions.
+    func point(at point: CGPoint, note: String?, linger: TimeInterval) {
+        onMain {
+            let start = tip ?? Input.cursor
+            show(at: start)
+            setLabel(note)
+            place(point, animated: hypot(point.x - start.x, point.y - start.y) > 2)
+            scheduleHide(after: linger)
+        }
+        delay(Self.glide + 0.03)
+        DispatchQueue.main.async { [self] in view?.pulse() }
     }
 
     /// A ring at the tip, for a click.
@@ -65,7 +80,7 @@ final class AgentCursor {
     private func place(_ point: CGPoint, animated: Bool) {
         guard let panel else { return }
         tip = point
-        let frame = NSRect(origin: Self.panelOrigin(for: point), size: AgentCursorView.size)
+        let frame = NSRect(origin: Self.panelOrigin(for: point), size: view?.size ?? AgentCursorView.minimumSize)
         if animated {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Self.glide
@@ -79,10 +94,10 @@ final class AgentCursor {
     }
 
     /// Fades out once the agent has been still for `linger`. Each action starts the wait again.
-    private func scheduleHide() {
+    private func scheduleHide(after linger: TimeInterval = AgentCursor.linger) {
         hideGeneration += 1
         let generation = hideGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.linger) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + linger) { [weak self] in
             guard let self, let panel = self.panel, generation == self.hideGeneration else { return }
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.4
@@ -92,12 +107,13 @@ final class AgentCursor {
                 guard let self, generation == self.hideGeneration else { return }
                 panel.orderOut(nil)
                 self.tip = nil
+                self.setLabel(nil)
             })
         }
     }
 
     private func makePanel() -> NSPanel {
-        let view = AgentCursorView(frame: NSRect(origin: .zero, size: AgentCursorView.size))
+        let view = AgentCursorView(frame: NSRect(origin: .zero, size: AgentCursorView.minimumSize))
         let panel = NSPanel(contentRect: view.frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.contentView = view
@@ -121,13 +137,46 @@ final class AgentCursor {
     private static func panelOrigin(for point: CGPoint) -> NSPoint {
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         let tip = AgentCursorView.tip
-        return NSPoint(x: point.x - tip.x, y: mainHeight - point.y - (AgentCursorView.size.height - tip.y))
+        return NSPoint(x: point.x - tip.x, y: mainHeight - point.y - (AgentCursorView.minimumSize.height - tip.y))
+    }
+
+    /// The pointer's label: a note from point_at, or "Baymac". The panel widens to fit it.
+    private func setLabel(_ note: String?) {
+        let text = note.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).cell(limit: 60) }.flatMap { $0.isEmpty ? nil : $0 }
+            ?? "Baymac"
+        guard let view, view.label != text else { return }
+        view.label = text
+        guard let panel else { return }
+        var frame = panel.frame
+        frame.size = view.size
+        panel.setFrame(frame, display: true)
+        view.frame = NSRect(origin: .zero, size: view.size)
     }
 }
 
 /// The blue pointer and its "Baymac" label, drawn as on the website's demo. Flipped, so it lays out like the SVG.
 private final class AgentCursorView: NSView {
-    static let size = NSSize(width: 168, height: 112)
+    static let minimumSize = NSSize(width: 168, height: 112)
+
+    /// "Baymac", or a note while pointing something out.
+    var label = "Baymac" { didSet { needsDisplay = true } }
+
+    /// Room for the pointer, the click ring and the label.
+    var size: NSSize {
+        NSSize(width: max(Self.minimumSize.width, ceil(pillRect.maxX) + 12), height: Self.minimumSize.height)
+    }
+
+    private var labelText: NSAttributedString {
+        NSAttributedString(string: label, attributes: [.font: Self.labelFont, .foregroundColor: NSColor.white])
+    }
+
+    /// The label's pill, tucked under the pointer's tail as on the site (left 2.7, top 2.8 of a 3.9-wide pointer).
+    private var pillRect: NSRect {
+        let textSize = labelText.size()
+        let width = 36 * Self.scale   // the artwork's width in points
+        return NSRect(x: Self.origin.x + width * 2.7 / 3.9, y: Self.origin.y + width * 2.8 / 3.9,
+                      width: ceil(textSize.width) + 18, height: ceil(textSize.height) + 7)
+    }
     /// Where the pointer's 36-unit artwork starts; the margin leaves room for the click ring.
     private static let origin = NSPoint(x: 40, y: 40)
     /// Points per unit of the artwork.
@@ -186,12 +235,10 @@ private final class AgentCursorView: NSView {
         context.setLineJoin(.round)
         context.strokePath()
 
-        // The label, tucked under the pointer's tail as on the site (left 2.7, top 2.8 of a 3.9-wide pointer).
-        let text = NSAttributedString(string: "Baymac", attributes: [.font: Self.labelFont, .foregroundColor: NSColor.white])
+        // The label, under the pointer's tail.
+        let text = labelText
         let textSize = text.size()
-        let width = 36 * Self.scale   // the artwork's width in points
-        let pill = NSRect(x: Self.origin.x + width * 2.7 / 3.9, y: Self.origin.y + width * 2.8 / 3.9,
-                          width: ceil(textSize.width) + 18, height: ceil(textSize.height) + 7)
+        let pill = pillRect
         let shape = NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2)
         Self.blue.setFill()
         shape.fill()
