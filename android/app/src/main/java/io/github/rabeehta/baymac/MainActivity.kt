@@ -368,7 +368,20 @@ class MainActivity : Activity() {
             choice.addView(label(name, 16, 680).apply {
                 gravity = Gravity.CENTER
                 if (custom == value) { background = block(accent.main, 18); setTextColor(accent.on) } else alpha = .65f
-                bouncy { if (settings.customTunnel != value) { settings.customTunnel = value; if (!value || settings.tunnelToken.isNotEmpty()) restart(); fillSheet() } }
+                bouncy {
+                    if (settings.customTunnel != value) {
+                        // Leaving your own tunnel cuts off every agent that uses its address, so one stray tap isn't enough.
+                        if (!value && settings.tunnelToken.isNotEmpty() && text != "Tap to confirm") {
+                            text = "Tap to confirm"
+                            say("Agents using ${settings.hostname} will lose access")
+                            postDelayed({ text = name }, 3000)
+                            return@bouncy
+                        }
+                        settings.customTunnel = value;
+                        if (!value || settings.tunnelToken.isNotEmpty()) restart()
+                        fillSheet()
+                    }
+                }
             }, LinearLayout.LayoutParams(0, dp(42), 1f))
         }
         sheet.addView(choice, row(0))
