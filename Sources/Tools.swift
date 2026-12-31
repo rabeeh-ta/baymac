@@ -16,6 +16,8 @@ final class ToolRegistry {
         let isScript: Bool
         /// Runs beside the screen tools, as audio does.
         var aside = false
+        /// Says what changed afterwards, as its `then` argument asks.
+        var reports = false
         let run: (Args) throws -> ToolResult
     }
 
@@ -70,29 +72,81 @@ final class ToolRegistry {
     func call(_ name: String, arguments: [String: Any], caller: Caller, completion: @escaping (ToolResult) -> Void) {
         guard let tool = byName[name] else { return completion(ToolResult(text: ["Unknown tool \(name)."], isError: true)) }
         let args = Args(arguments)
-        if tool.isScript || tool.aside {
-            (tool.isScript ? scriptQueue : asideQueue).async {
-                completion(Caller.acting(as: caller) { self.runNow(tool, args) })
-            }
-            return
+        let queue = tool.isScript ? scriptQueue : tool.aside ? asideQueue : waitingQueue
+        queue.async {
+            completion(Caller.acting(as: caller) { self.perform(tool, args, epoch: self.currentEpoch, inBatch: false) })
         }
-        waitingQueue.async {
-            let start = Date()
-            let epoch = self.currentEpoch
-            while true {
-                let outcome = self.controlQueue.sync { Caller.acting(as: caller) { self.attempt(tool, args) } }
-                switch outcome {
-                case let .done(result):
-                    return completion(result)
-                case let .blocked(blocked):
-                    let waited = Date().timeIntervalSince(start)
-                    guard waited < Turns.patience, self.currentEpoch == epoch else {
-                        return completion(ToolResult(text: [Self.gaveUp(blocked, waited: waited)], isError: true))
-                    }
-                    delay(0.25)
+    }
+
+    /// Runs a tool and returns its result, waiting outside the control queue for its turn and for the app to settle.
+    private func perform(_ tool: Tool, _ args: Args, epoch: Int, inBatch: Bool) -> ToolResult {
+        if tool.isScript || tool.aside { return runNow(tool, args) }
+        let caller = Caller.current
+        var then = Settle.Then.nothing
+        if tool.reports {
+            guard let asked = Settle.Then(rawValue: args.nonEmpty("then") ?? (inBatch ? "nothing" : "changes")) else {
+                return ToolResult(text: ["then must be changes, screenshot or nothing. Nothing was done."], isError: true)
+            }
+            then = asked
+        }
+        let start = Date()
+        var before: Settle.Look?
+        var lookedAt = Date.distantPast
+        while true {
+            // Looked at again after a long wait for a turn, so another agent's changes don't count as this call's.
+            if then != .nothing, Date().timeIntervalSince(lookedAt) > 2 {
+                before = Self.settleTarget(args).flatMap(Settle.look)
+                lookedAt = Date()
+            }
+            let outcome = controlQueue.sync { Caller.acting(as: caller) { self.attempt(tool, args) } }
+            switch outcome {
+            case var .done(result):
+                if then != .nothing, !result.isError {
+                    result.append(Settle.report(since: before, screenshot: then == .screenshot) { self.currentEpoch != epoch })
+                    Turns.shared.touch(caller)
                 }
+                return result
+            case let .blocked(blocked):
+                let waited = Date().timeIntervalSince(start)
+                guard waited < Turns.patience, currentEpoch == epoch else {
+                    return ToolResult(text: [Self.gaveUp(blocked, waited: waited)], isError: true)
+                }
+                delay(0.25)
             }
         }
+    }
+
+    /// The app and window an action is about to change, to look at before and after it.
+    private static func settleTarget(_ args: Args) -> Settle.Target? {
+        guard Input.isTrusted else { return nil }
+        if let id = args.nonEmpty("node_id") {
+            guard let element = try? AXUI.shared.element(id), let pid = AXUI.pid(of: element) else { return nil }
+            return Settle.Target(pid: pid, window: (Windows.window(of: element) ?? Windows.main(of: pid))?.id)
+        }
+        if args.nonEmpty("window") != nil || args.nonEmpty("app") != nil {
+            guard let (app, window) = try? target(args) else { return nil }
+            // By name without a window, the control can be in any of the app's windows.
+            let anywhere = window == nil && args.nonEmpty("name") != nil
+            return Settle.Target(pid: app.processIdentifier,
+                                 window: anywhere ? nil : (window?.ref ?? Windows.main(of: app.processIdentifier))?.id)
+        }
+        if args.raw["coordinate"] != nil, let point = try? point(args, "coordinate"),
+           let window = Screen.shared.mappingForInput().window ?? Windows.topmost(at: point) {
+            return Settle.Target(pid: window.pid, window: window.id)
+        }
+        guard let pid = BackgroundInput.frontmostPID() else { return nil }
+        return Settle.Target(pid: pid, window: args.nonEmpty("name") != nil ? nil : Windows.main(of: pid)?.id)
+    }
+
+    /// The app a call means and, when it names one, the window.
+    private static func target(_ args: Args) throws -> (NSRunningApplication, ChosenWindow?) {
+        guard let id = args.nonEmpty("window") else { return (try Apps.resolve(args.nonEmpty("app")), nil) }
+        let window = try Windows.chosen(id)
+        guard let app = NSRunningApplication(processIdentifier: window.ref.pid) else { throw ToolError("Window \(id)'s app has quit.") }
+        if let query = args.nonEmpty("app"), try Apps.resolve(query).processIdentifier != window.ref.pid {
+            throw ToolError("Window \(id) belongs to \(window.ref.appName), not \(query).")
+        }
+        return (app, window)
     }
 
     private enum Outcome {
@@ -132,23 +186,6 @@ final class ToolRegistry {
             return ToolResult(text: ["\(tool.name) is turned off in Baymac's settings."], isError: true)
         }
         return try tool.run(args)
-    }
-
-    /// A step of a batch: waits for its turn where it stands, since the steps before it already ran.
-    private func runStep(_ tool: Tool, _ args: Args, epoch: Int) -> ToolResult {
-        let start = Date()
-        while true {
-            switch attempt(tool, args) {
-            case let .done(result):
-                return result
-            case let .blocked(blocked):
-                let waited = Date().timeIntervalSince(start)
-                guard waited < Turns.patience, currentEpoch == epoch else {
-                    return ToolResult(text: [Self.gaveUp(blocked, waited: waited)], isError: true)
-                }
-                delay(0.25)
-            }
-        }
     }
 
     private static func gaveUp(_ blocked: TurnBlocked, waited: TimeInterval) -> String {
@@ -192,6 +229,10 @@ final class ToolRegistry {
         + "pointer, keyboard and app; else the shared pointer and keyboard. background: only that way, or fail. foreground: "
         + "the shared pointer and keyboard, waiting until the person pauses.", values: ["auto", "background", "foreground"])
     private static let coordinate = point("[x, y] in pixels of the latest screenshot (the same pixels as get_ui_state bounds).")
+    private static let windowArgument = string("A window id from list_apps, such as e40, when the app has several. Fails if it's closed.")
+    private static let then = string("What to return once the app settles. changes (default; in a batch, nothing): what appeared, "
+        + "went away or changed. screenshot: that and a picture of the window. nothing: return at once.",
+        values: ["changes", "screenshot", "nothing"])
     private static let modifiers = string("Keys to hold, such as \"shift\" or \"cmd+option\".")
 
     // MARK: Tools
@@ -211,6 +252,7 @@ final class ToolRegistry {
                  properties: [
                     "app": Self.string("App name, bundle id or pid. Default: the frontmost app, measured on its display. Naming an app "
                         + "measures in its window instead."),
+                    "window": Self.windowArgument,
                     "include_screenshot": Self.boolean("Also return a screenshot (of the app's window when app is given). Default false."),
                     "annotate": Self.boolean("With include_screenshot: draw element boxes and ids on it. Default true."),
                     "include_menu_bar": Self.boolean("List every menu and menu item of the app's menu bar. Default false (top-level menus only)."),
@@ -218,13 +260,13 @@ final class ToolRegistry {
                     "max_nodes": Self.integer("Most elements to list. Default 400.", minimum: 20, maximum: 5000),
                  ],
                  required: [], readOnly: true, isScript: false) { args in
-                let app = try Apps.resolve(args.nonEmpty("app"))
+                let (app, window) = try Self.target(args)
                 var options = AXUI.Options()
                 options.includeMenuBar = args.bool("include_menu_bar") ?? false
                 options.includeOffscreen = args.bool("include_offscreen") ?? false
                 options.maxNodes = min(max(args.int("max_nodes") ?? 400, 20), 5000)
                 options.scopeToWindow = Self.scoped(args)
-                let snapshot = try ui.snapshot(app: app, options: options)
+                let snapshot = try ui.snapshot(app: app, options: options, window: window)
                 var result = ToolResult(ui.render(snapshot))
                 if args.bool("include_screenshot") == true {
                     let annotations = (args.bool("annotate") ?? true) ? ui.annotations(snapshot) : []
@@ -245,13 +287,14 @@ final class ToolRegistry {
                     "query": Self.string("Text to look for. Empty matches every element of the role."),
                     "role": Self.string("Only this role, such as button or menuItem."),
                     "app": Self.appArgument,
+                    "window": Self.windowArgument,
                     "max_results": Self.integer("Default 30.", minimum: 1, maximum: 500),
                  ],
                  required: ["query"], readOnly: true, isScript: false) { args in
-                let app = try Apps.resolve(args.nonEmpty("app"))
+                let (app, window) = try Self.target(args)
                 let limit = min(max(args.int("max_results") ?? 30, 1), 500)
                 let snapshot = try ui.find(app: app, query: args.string("query") ?? "", role: args.nonEmpty("role"), limit: limit,
-                                           scoped: Self.scoped(args))
+                                           scoped: Self.scoped(args), window: window)
                 return ToolResult(ui.render(snapshot, indent: false, withContext: true))
             },
 
@@ -269,13 +312,30 @@ final class ToolRegistry {
                  properties: [
                     "display": Self.string("A display name from list_apps, or \"auto\" to follow the frontmost window again."),
                     "app": Self.string("Show this app's main window alone (name, bundle id or pid), in front or not."),
+                    "window": Self.string("Show this window alone, by its id from list_apps."),
+                    "save_to": Self.string("Save the full-size picture to this .png or .jpg path on the Mac, and return the path "
+                        + "instead of the picture. Coordinates keep referring to the last screenshot you saw."),
+                    "overwrite": Self.boolean("With save_to: replace an existing file. Default false."),
                  ],
                  required: [], readOnly: true, isScript: false) { args in
-                if let query = args.nonEmpty("app") {
-                    let app = try Apps.resolve(query)
-                    guard let window = Windows.main(of: app.processIdentifier) else {
-                        throw ToolError("\(app.localizedName ?? query) has no window open to show.")
+                var chosen: WindowRef?
+                if args.nonEmpty("app") != nil || args.nonEmpty("window") != nil {
+                    let (app, picked) = try Self.target(args)
+                    guard let window = picked?.ref ?? Windows.main(of: app.processIdentifier) else {
+                        throw ToolError("\(app.localizedName ?? "The app") has no window open to show.")
                     }
+                    chosen = window
+                }
+                if let path = args.nonEmpty("save_to") {
+                    guard Settings.shared.allowScripts else {
+                        throw ToolError("Saving files is off while scripts are turned off in Baymac's settings.")
+                    }
+                    let display = try args.nonEmpty("display").flatMap { $0.lowercased() == "auto" ? nil : try Self.display($0) }
+                    let (size, saved) = try screen.save(window: chosen, display: display ?? screen.targetDisplay(), to: path,
+                                                        overwrite: args.bool("overwrite") ?? false)
+                    return ToolResult("Saved a \(Int(size.width))x\(Int(size.height)) picture to \(saved).")
+                }
+                if let window = chosen {
                     let mapping = screen.windowMapping(window)
                     let image = try screen.screenshot(mapping)
                     var text = "Screenshot of the \(mapping.description)."
@@ -288,12 +348,7 @@ final class ToolRegistry {
                     if name.lowercased() == "auto" {
                         screen.pin(nil)
                     } else {
-                        let displays = screen.displays()
-                        guard let display = displays.first(where: { $0.name.lowercased() == name.lowercased() })
-                                ?? displays.first(where: { $0.name.lowercased().contains(name.lowercased()) }) else {
-                            throw ToolError("No display \"\(name)\". Displays: \(displays.map(\.name).joined(separator: ", ")).")
-                        }
-                        screen.pin(display)
+                        screen.pin(try Self.display(name))
                     }
                 }
                 let mapping = screen.currentMapping()
@@ -324,12 +379,17 @@ final class ToolRegistry {
             },
 
             Tool(name: "click", title: "Click",
-                 description: "Click an element by node_id, or a point by coordinate. With node_id and a plain left click, Baymac presses "
+                 description: "Click a control by name or node_id, or a point by coordinate. By name saves looking first: it clicks the one "
+                    + "enabled control that fits, and if several do it lists them and clicks nothing. With an element and a plain left click, Baymac presses "
                     + "the control through accessibility. Otherwise it clicks straight into the app's window (delivery auto): the "
                     + "person's pointer doesn't move and their app stays in front, even when the window is behind others. It uses the "
                     + "shared pointer only where that can't work (the menu bar, the Dock) or with delivery=foreground. Use clicks=2 to "
                     + "double-click, button=right for a context menu.",
                  properties: [
+                    "name": Self.string("The control's name, such as Save. An exact name beats a partial one."),
+                    "role": Self.string("With name: only this role, such as button or link."),
+                    "app": Self.string("With name: the app to look in. Default: the frontmost app."),
+                    "window": Self.string("With name: look only in this window, by its id from list_apps."),
                     "node_id": Self.nodeID,
                     "coordinate": Self.coordinate,
                     "button": Self.string("Default left.", values: ["left", "right", "middle"]),
@@ -338,8 +398,9 @@ final class ToolRegistry {
                     "method": Self.string("auto (default): accessibility press when possible. mouse: always a click.",
                                           values: ["auto", "press", "mouse"]),
                     "delivery": Self.delivery,
+                    "then": Self.then,
                  ],
-                 required: [], readOnly: false, isScript: false) { args in
+                 required: [], readOnly: false, isScript: false, reports: true) { args in
                 try Input.requireTrusted()
                 let button: CGMouseButton
                 switch args.string("button") ?? "left" {
@@ -350,15 +411,23 @@ final class ToolRegistry {
                 let clicks = min(max(args.int("clicks") ?? 1, 1), 3)
                 let modifiers = try Self.modifiers(args.string("modifiers"))
                 let method = args.string("method") ?? "auto"
-                if let id = args.nonEmpty("node_id") {
+                var nodeID = args.nonEmpty("node_id")
+                if nodeID == nil, let name = args.nonEmpty("name") {
+                    guard args.raw["coordinate"] == nil else { throw ToolError("Give name or coordinate, not both.") }
+                    let (app, window) = try Self.target(args)
+                    nodeID = try ui.control(named: name, role: args.nonEmpty("role"), pid: app.processIdentifier, window: window)
+                }
+                if let id = nodeID {
                     let element = try ui.element(id)
                     let pid = AXUI.pid(of: element)
+                    // Read before acting: the element may be gone afterwards.
+                    let label = Self.label(element)
                     let plain = button == .left && clicks == 1 && modifiers.isEmpty
                     if method == "press" || (method == "auto" && plain && AXUI.actions(element).contains(kAXPressAction)) {
                         if let pid { try Self.claimApp(pid) }
                         if BackgroundInput.guarded(target: pid ?? 0, { ui.press(element) }) {
                             delay(0.2)
-                            return ToolResult("Pressed \(id) \(Self.label(element)).")
+                            return ToolResult("Pressed \(id) \(label).")
                         }
                         if method == "press" { throw ToolError("\(id) can't be pressed. Try method=mouse.") }
                     }
@@ -368,7 +437,7 @@ final class ToolRegistry {
                         if let pid { try Self.claimApp(pid) }
                         if BackgroundInput.guarded(target: pid ?? 0, { AXUIElementPerformAction(element, "AXShowMenu" as CFString) == .success }) {
                             delay(0.3)
-                            return ToolResult("Opened the context menu of \(id) \(Self.label(element)); get_ui_state shows its items.")
+                            return ToolResult("Opened the context menu of \(id) \(label); get_ui_state shows its items.")
                         }
                     }
                     let point = try ui.visiblePoint(element, id: id)
@@ -376,13 +445,18 @@ final class ToolRegistry {
                     try Self.claim(route, app: pid)
                     let how = try Self.click(route, at: point, element: element, button: button, count: clicks, modifiers: modifiers)
                     let image = screen.mappingForInput().imagePoint(point)
-                    return ToolResult("Clicked \(id) \(Self.label(element)) at (\(Int(image.x)), \(Int(image.y)))\(how).")
+                    return ToolResult("Clicked \(id) \(label) at (\(Int(image.x)), \(Int(image.y)))\(how).")
                 }
                 let point = try Self.point(args, "coordinate")
                 let route = try Self.route(args, at: point, element: nil)
                 try Self.claim(route, app: nil)
+                // In the background, read it before the click changes what's there; the shared pointer may have to
+                // uncover the spot first.
+                var hit = ""
+                if case .background = route { hit = Self.elementAt(point, route: route) }
                 let how = try Self.click(route, at: point, element: nil, button: button, count: clicks, modifiers: modifiers)
-                return ToolResult("Clicked at \(Self.describe(args, "coordinate"))\(how)\(Self.elementAt(point, route: route)).")
+                if case .foreground = route { hit = Self.elementAt(point, route: route) }
+                return ToolResult("Clicked at \(Self.describe(args, "coordinate"))\(how)\(hit).")
             },
 
             Tool(name: "type_text", title: "Type text",
@@ -454,8 +528,9 @@ final class ToolRegistry {
                     "repeat": Self.integer("Times to press it. Default 1.", minimum: 1, maximum: 100),
                     "hold_seconds": Self.number("Hold it down this long instead (up to 10). Uses the shared keyboard."),
                     "delivery": Self.delivery,
+                    "then": Self.then,
                  ],
-                 required: ["keys"], readOnly: false, isScript: false) { args in
+                 required: ["keys"], readOnly: false, isScript: false, reports: true) { args in
                 try Input.requireTrusted()
                 let keys = try args.require("keys")
                 guard let combo = KeyCombo.parse(keys) else {
@@ -503,8 +578,9 @@ final class ToolRegistry {
                     "value": Self.string("The new contents."),
                     "submit": Self.boolean("Press Return afterwards. Default false."),
                     "delivery": Self.delivery,
+                    "then": Self.then,
                  ],
-                 required: ["node_id", "value"], readOnly: false, isScript: false) { args in
+                 required: ["node_id", "value"], readOnly: false, isScript: false, reports: true) { args in
                 try Input.requireTrusted()
                 let id = try args.require("node_id")
                 let value = args.string("value") ?? ""
@@ -553,8 +629,8 @@ final class ToolRegistry {
                  description: "Run one of an element's accessibility actions by name, as listed in get_ui_state or get_element: press, "
                     + "inc, dec, confirm, cancel, raise (bring a window forward), pick, AXShowMenu (context menu), AXScrollToVisible, "
                     + "or an app's custom action (such as Reply or Delete on a list row). Works whether or not the app is in front.",
-                 properties: ["node_id": Self.nodeID, "action": Self.string("The action name.")],
-                 required: ["node_id", "action"], readOnly: false, isScript: false) { args in
+                 properties: ["node_id": Self.nodeID, "action": Self.string("The action name."), "then": Self.then],
+                 required: ["node_id", "action"], readOnly: false, isScript: false, reports: true) { args in
                 try Input.requireTrusted()
                 let id = try args.require("node_id")
                 let pid = AXUI.pid(of: try ui.element(id))
@@ -839,7 +915,8 @@ final class ToolRegistry {
             },
 
             Tool(name: "wait", title: "Wait",
-                 description: "Wait while something loads or animates, or before trying again for a turn. Other agents carry on meanwhile.",
+                 description: "Wait a fixed time, such as before trying again for a turn. To wait for an app or page, use wait_for: it returns "
+                    + "as soon as it's ready.",
                  properties: ["seconds": Self.number("Up to 60. Default 1.")], required: [], readOnly: true, isScript: false,
                  aside: true) { [weak self] args in
                 let seconds = min(max(args.double("seconds") ?? 1, 0), 60)
@@ -847,6 +924,28 @@ final class ToolRegistry {
                 let end = Date().addingTimeInterval(seconds)
                 while Date() < end, self?.currentEpoch == start { delay(0.1) }
                 return ToolResult("Waited \(String(format: "%.1f", seconds)) seconds.")
+            },
+
+            Tool(name: "wait_for", title: "Wait for",
+                 description: "Wait until some text appears in an app, until some text goes away, or with neither, until the app has "
+                    + "finished loading and stopped changing. Returns as soon as it happens, and fails when time runs out. Use it "
+                    + "instead of guessing with wait.",
+                 properties: [
+                    "text": Self.string("Wait for this text to appear in a name or value (case-insensitive, scrolled-away parts included)."),
+                    "gone": Self.string("Wait for this text to go away, such as Loading."),
+                    "app": Self.appArgument,
+                    "window": Self.windowArgument,
+                    "timeout_seconds": Self.number("Default 10, up to 60."),
+                 ],
+                 required: [], readOnly: true, isScript: false, aside: true) { [weak self] args in
+                try Input.requireTrusted()
+                let (app, window) = try Self.target(args)
+                let epoch = self?.currentEpoch
+                return try Settle.waitFor(text: args.nonEmpty("text"), gone: args.nonEmpty("gone"), pid: app.processIdentifier,
+                                          windowID: args.nonEmpty("window"), window: window?.ref.id,
+                                          timeout: min(max(args.double("timeout_seconds") ?? 10, 0.5), 60)) {
+                    self == nil || self?.currentEpoch != epoch
+                }
             },
 
             Tool(name: "run_shell", title: "Run shell command",
@@ -877,7 +976,7 @@ final class ToolRegistry {
 
             Tool(name: "batch", title: "Batch",
                  description: "Run several tool calls in order in one request, stopping at the first error unless stop_on_error is false. "
-                    + "Saves round trips: for example click a field, type_text, press_key return, then get_ui_state.",
+                    + "Saves round trips: for example click a field, type_text, press_key return, wait_for, then get_ui_state.",
                  properties: [
                     "steps": ["type": "array", "minItems": 1, "maxItems": 50,
                               "description": "The calls, each {\"tool\": name, \"arguments\": {…}}.",
@@ -886,12 +985,19 @@ final class ToolRegistry {
                                         "required": ["tool"]] as [String: Any]] as [String: Any],
                     "stop_on_error": Self.boolean("Default true."),
                  ],
-                 required: ["steps"], readOnly: false, isScript: false) { [weak self] args in
+                 required: ["steps"], readOnly: false, isScript: false, aside: true) { [weak self] args in
                 guard let self else { return ToolResult("Stopped.") }
                 guard let steps = args.array("steps"), !steps.isEmpty else { throw ToolError("batch needs steps.") }
                 let stopOnError = args.bool("stop_on_error") ?? true
                 let start = self.currentEpoch
                 var combined = ToolResult(text: [])
+                // Keeps this agent's turn through the steps that wait, so another agent doesn't cut in halfway.
+                let caller = Caller.current
+                let keepTurn = DispatchSource.makeTimerSource(queue: .global())
+                keepTurn.schedule(deadline: .now() + 4, repeating: 4)
+                keepTurn.setEventHandler { Turns.shared.touch(caller) }
+                keepTurn.resume()
+                defer { keepTurn.cancel() }
                 for (index, item) in steps.prefix(50).enumerated() {
                     guard self.currentEpoch == start else {
                         combined.text.append("Stopped: Baymac was turned off.")
@@ -904,7 +1010,7 @@ final class ToolRegistry {
                         combined.isError = true
                         if stopOnError { break } else { continue }
                     }
-                    var result = self.runStep(tool, Args(step["arguments"] as? [String: Any] ?? [:]), epoch: start)
+                    var result = self.perform(tool, Args(step["arguments"] as? [String: Any] ?? [:]), epoch: start, inBatch: true)
                     result.text = result.text.map { "\(index + 1). \(name): \($0)" }
                     combined.append(result)
                     if result.isError, stopOnError {
@@ -919,6 +1025,15 @@ final class ToolRegistry {
 
     // MARK: Helpers
 
+    private static func display(_ name: String) throws -> Display {
+        let displays = Screen.shared.displays()
+        guard let display = displays.first(where: { $0.name.lowercased() == name.lowercased() })
+                ?? displays.first(where: { $0.name.lowercased().contains(name.lowercased()) }) else {
+            throw ToolError("No display \"\(name)\". Displays: \(displays.map(\.name).joined(separator: ", ")).")
+        }
+        return display
+    }
+
     private static func modifiers(_ text: String?) throws -> [KeyCombo.Modifier] {
         guard let text, !text.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         guard let combo = KeyCombo.parse(text), combo.keyCode == nil else {
@@ -929,7 +1044,7 @@ final class ToolRegistry {
 
     private static func point(_ args: Args, _ key: String) throws -> CGPoint {
         guard let values = try args.numbers(key, count: 2) else {
-            throw ToolError("Give node_id, or \(key) as [x, y] in screenshot pixels.")
+            throw ToolError("Give name or node_id where the tool takes them, or \(key) as [x, y] in screenshot pixels.")
         }
         return Screen.shared.mappingForInput().screenPoint(values[0], values[1])
     }
@@ -955,6 +1070,8 @@ final class ToolRegistry {
         if case let .background(window) = route { root = AXUIElementCreateApplication(window.pid) } else { root = AXUIElementCreateSystemWide() }
         guard AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &element) == .success,
               let element else { return "" }
+        // The app answers for its topmost window there, which may be covering the one that was clicked.
+        if case let .background(window) = route, Windows.window(of: element)?.id != window.id { return "" }
         return " (on \(AXUI.shared.id(for: element)) \(label(element)))"
     }
 
@@ -1050,18 +1167,22 @@ final class ToolRegistry {
     }
 
     /// Before the shared pointer acts on the window the agent means (the element's, or the one its screenshot
-    /// shows), brings that window up if another app's window covers the spot, so the pointer doesn't land there.
+    /// shows), brings that window up if another window covers the spot, so the pointer doesn't land there.
     private static func uncover(at point: CGPoint, element: AXUIElement?) throws {
         guard let intended = element.flatMap(Windows.window(of:)) ?? Screen.shared.mappingForInput().window,
-              let top = Windows.topmost(at: point), top.pid != intended.pid else { return }
-        if let app = NSRunningApplication(processIdentifier: intended.pid) { Apps.bringForward(app) }
+              let top = Windows.topmost(at: point), top.id != intended.id else { return }
         let windows = AXUI.value(AXUIElementCreateApplication(intended.pid), kAXWindowsAttribute) as? [AXUIElement] ?? []
+        let others = Set(windows.compactMap(Windows.id(of:))).subtracting([intended.id])
+        // The window's own sheets and popovers may cover it; another app or another of the app's windows may not.
+        func covers(_ window: WindowRef) -> Bool { window.pid != intended.pid || others.contains(window.id) }
+        guard covers(top) else { return }
+        if let app = NSRunningApplication(processIdentifier: intended.pid) { Apps.bringForward(app) }
         for window in windows where Windows.id(of: window) == intended.id {
             AXUIElementPerformAction(window, kAXRaiseAction as CFString)
         }
         for _ in 0..<15 {
             delay(0.1)
-            if Windows.topmost(at: point)?.pid == intended.pid { return }
+            if let now = Windows.topmost(at: point), !covers(now) { return }
         }
         throw ToolError("That spot is covered by \(top.appName)'s window, and \(intended.appName) couldn't be brought in front "
             + "of it, so nothing was clicked.")

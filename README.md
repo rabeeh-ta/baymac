@@ -35,6 +35,14 @@ You and your agents can use the Mac at the same time.
 
 Turn any of these off in Settings › General. Background input relies on private macOS interfaces, after the approach of [Cua Driver](https://github.com/trycua/cua) and [kwwk-computer-use-core](https://github.com/EYHN/kwwk-computer-use-core) (both MIT). If a macOS update removes those, Baymac uses the public equivalents, which some apps ignore; `delivery: "foreground"` always works.
 
+## Fewer steps for agents
+
+- **Click by name.** `click` with `name: "Save"` finds the button and presses it. If several fit, it lists them and clicks nothing.
+- **See what changed.** After a click, key press or new value, Baymac waits for the app to settle and says what appeared, went away or changed. `then: "screenshot"` adds a picture.
+- **Wait for the right moment.** `wait_for` returns as soon as text appears, text goes away, or the page stops changing.
+- **Pick a window.** Pass a `window` id from `list_apps` when an app has several.
+- **Save screenshots.** `screenshot` with `save_to` writes the full-size picture to a file.
+
 ## Reach it from elsewhere
 
 - **This Mac**: `http://127.0.0.1:47823/mcp`, the default.
@@ -47,7 +55,7 @@ Every request needs the token. Anyone with the address and token can control you
 
 | | |
 |---|---|
-| See | `get_ui_state`, `find_elements`, `get_element`, `screenshot`, `zoom`, `list_apps` |
+| See | `get_ui_state`, `find_elements`, `get_element`, `screenshot`, `zoom`, `list_apps`, `wait_for` |
 | Act | `click`, `type_text`, `press_key`, `set_value`, `perform_action`, `scroll`, `drag`, `mouse_move` |
 | Talk and show | `say`, `play_audio`, `stop_audio`, `list_voices`, `point_at` |
 | Apps and system | `open_app`, `open_url`, `read_clipboard`, `write_clipboard`, `wait`, `batch` |

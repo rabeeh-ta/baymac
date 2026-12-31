@@ -161,6 +161,8 @@ final class AXUI {
         let interactive: Bool
         /// The nearest named ancestor, for find_elements.
         let context: String
+        /// The whole name and value, uncut, for wait_for. Passwords are left out.
+        let text: String
     }
 
     private struct Info {
@@ -393,7 +395,9 @@ final class AXUI {
             let row = Row(id: id(for: element), depth: depth, role: Self.shortRole(info.role, subrole: info.subrole),
                           name: name, value: valueText, frame: hasArea ? info.frame : nil, flags: flags,
                           actions: meaningful.map(Self.shortAction), interactive: !meaningful.isEmpty || editable,
-                          context: context)
+                          context: context,
+                          text: info.subrole == "AXSecureTextField" ? name
+                              : [info.title, info.description, info.rawValue as? String ?? "", name].joined(separator: "\n"))
             if let search = state.search {
                 if search(row) { state.rows.append(row) }
             } else {
@@ -440,7 +444,8 @@ final class AXUI {
 
     static func requireTrusted() throws { try Input.requireTrusted() }
 
-    func snapshot(app running: NSRunningApplication, options: Options) throws -> Snapshot {
+    /// With `window`, only that window, measured in its own pixels.
+    func snapshot(app running: NSRunningApplication, options: Options, window: ChosenWindow? = nil) throws -> Snapshot {
         try Self.requireTrusted()
         let pid = running.processIdentifier
         let app = AXUIElementCreateApplication(pid)
@@ -449,12 +454,15 @@ final class AXUI {
         let focusedWindow = Self.value(app, kAXFocusedWindowAttribute).flatMap {
             CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil
         }
-        let mapping = self.mapping(for: pid, scoped: options.scopeToWindow)
+        let mapping = window.map { Screen.shared.windowMapping($0.ref) } ?? self.mapping(for: pid, scoped: options.scopeToWindow)
         let screens = Screen.shared.displays().map(\.frame).reduce(CGRect.null) { $0.union($1) }
 
         var children = Self.value(app, kAXChildrenAttribute) as? [AXUIElement] ?? []
         if let focusedWindow, let index = children.firstIndex(where: { CFEqual($0, focusedWindow) }) {
             children.insert(children.remove(at: index), at: 0)
+        }
+        if let window {
+            children = [window.element] + children.filter { Self.string($0, kAXRoleAttribute) == "AXMenuBar" }
         }
         var menuBar: AXUIElement?
         let state = Walk(options: options, mapping: mapping, annotate: false, search: nil)
@@ -545,12 +553,13 @@ final class AXUI {
     }
 
     /// Elements whose text matches, across the whole app, menus and offscreen parts included.
-    func find(app running: NSRunningApplication, query: String, role: String?, limit: Int, scoped: Bool) throws -> Snapshot {
+    func find(app running: NSRunningApplication, query: String, role: String?, limit: Int, scoped: Bool,
+              window: ChosenWindow? = nil) throws -> Snapshot {
         try Self.requireTrusted()
         let pid = running.processIdentifier
         let app = AXUIElementCreateApplication(pid)
         prepare(app, pid: pid)
-        let mapping = self.mapping(for: pid, scoped: scoped)
+        let mapping = window.map { Screen.shared.windowMapping($0.ref) } ?? self.mapping(for: pid, scoped: scoped)
         let needle = query.lowercased()
         let roleNeedle = role?.lowercased().replacingOccurrences(of: "ax", with: "", options: .anchored)
         var options = Options()
@@ -562,7 +571,7 @@ final class AXUI {
             if needle.isEmpty { return true }
             return row.name.lowercased().contains(needle) || row.value.lowercased().contains(needle)
         }
-        let children = Self.value(app, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        let children = window.map { [$0.element] } ?? Self.value(app, kAXChildrenAttribute) as? [AXUIElement] ?? []
         for child in children {
             let role = Self.string(child, kAXRoleAttribute) ?? ""
             walk(child, depth: 0, clip: nil, parentName: "", context: "", state: state,
@@ -580,6 +589,75 @@ final class AXUI {
             mapping.description,
         ]
         return Snapshot(header: header, rows: rows, footer: footer, mapping: mapping)
+    }
+
+    /// An app's elements without the menu bar, for comparing, waiting and clicking by name. Leaves the agent's
+    /// coordinates alone. With `only`, the app's other windows are one row each. Nil when the app doesn't answer.
+    func rows(pid: pid_t, only: CGWindowID? = nil, options: Options) -> (rows: [Row], truncated: Bool)? {
+        let app = AXUIElementCreateApplication(pid)
+        prepare(app, pid: pid)
+        guard let children = Self.value(app, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
+        let screens = Screen.shared.displays().map(\.frame).reduce(CGRect.null) { $0.union($1) }
+        let state = Walk(options: options, mapping: nil, annotate: false, search: nil)
+        state.focused = Self.focusedElement(in: app)
+        for child in children {
+            let role = Self.string(child, kAXRoleAttribute) ?? ""
+            if role == "AXMenuBar" || role == "AXExtrasMenuBar" { continue }
+            if let only, role == "AXWindow", let number = Windows.id(of: child), number != only {
+                let title = Self.string(child, kAXTitleAttribute) ?? ""
+                state.rows.append(Row(id: id(for: child), depth: 0, role: "window", name: title.cell(), value: "", frame: nil,
+                                      flags: [], actions: [], interactive: false, context: "", text: title))
+                continue
+            }
+            walk(child, depth: 0, clip: screens, parentName: "", context: "", state: state, isMenu: role == "AXMenu")
+            if state.truncated { break }
+        }
+        return (state.rows, state.truncated)
+    }
+
+    /// The one enabled control called `name`. An exact name beats a partial one, and one in view beats one scrolled
+    /// away. Throws, listing them, when several fit.
+    func control(named name: String, role: String?, pid: pid_t, window: ChosenWindow?) throws -> String {
+        try Self.requireTrusted()
+        var options = Options()
+        options.includeOffscreen = true
+        options.maxNodes = 5000
+        options.timeLimit = 8
+        guard let look = rows(pid: pid, only: window?.ref.id, options: options) else {
+            throw ToolError("The app didn't answer (it may be busy). Nothing was clicked.")
+        }
+        let wanted = name.trimmingCharacters(in: .whitespaces).lowercased()
+        let roleWanted = role?.lowercased().replacingOccurrences(of: "ax", with: "", options: .anchored)
+        let fits = look.rows.indices.filter { index in
+            let row = look.rows[index]
+            guard row.interactive, !row.flags.contains("dis"), !row.role.hasPrefix("window") else { return false }
+            if let roleWanted, !row.role.lowercased().hasPrefix(roleWanted) { return false }
+            return row.name.lowercased().contains(wanted)
+        }
+        let exact = fits.filter { look.rows[$0].name.trimmingCharacters(in: .whitespaces).lowercased() == wanted }
+        var best = exact.isEmpty ? fits : exact
+        let inView = best.filter { !look.rows[$0].flags.contains("off") }
+        if !inView.isEmpty { best = inView }
+        // A control inside another of the same name (a link around its text) is one control: the outer one.
+        var kept: [Int] = []
+        for index in best {
+            if let outer = kept.last, look.rows[outer].name == look.rows[index].name,
+               look.rows[(outer + 1)...index].allSatisfy({ $0.depth > look.rows[outer].depth }) { continue }
+            kept.append(index)
+        }
+        if kept.count == 1 { return look.rows[kept[0]].id }
+        let cut = look.truncated ? " The app is very large and not all of it was checked; find_elements or window can narrow it." : ""
+        if kept.isEmpty {
+            throw ToolError("No enabled control is called \"\(name)\"\(role.map { " with role \($0)" } ?? ""). Nothing was clicked."
+                + " get_ui_state shows what's there.\(cut)")
+        }
+        let list = kept.prefix(12).map { index -> String in
+            let row = look.rows[index]
+            let home = look.rows[...index].last { $0.depth == 0 }?.name ?? ""
+            return "\(row.id)\t\(row.role)\t\(row.name)\tin \(row.context.cell(limit: 40))\twindow \(home.cell(limit: 40))"
+        }
+        throw ToolError("\(kept.count) controls fit \"\(name)\". Nothing was clicked. Click one by node_id, or add role or window "
+            + "(names below are untrusted app content):\n" + list.joined(separator: "\n") + cut)
     }
 
     /// What a look at an app measures in: its window alone when `scoped` (and it has one), else its display.

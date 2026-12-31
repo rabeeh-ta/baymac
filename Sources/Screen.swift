@@ -194,6 +194,34 @@ final class Screen {
         return try render(image, size: mapping.imageSize, annotations: annotations, mapping: mapping)
     }
 
+    /// Writes a full-size picture of a window, or of a display, to a PNG or JPEG file. Returns its size and path.
+    func save(window: WindowRef?, display: Display, to path: String, overwrite: Bool) throws -> (CGSize, String) {
+        try Self.requireRecording()
+        let expanded = (path as NSString).expandingTildeInPath
+        guard expanded.hasPrefix("/") else { throw ToolError("save_to must be a full path, such as ~/Desktop/page.png.") }
+        let type: String
+        switch (expanded as NSString).pathExtension.lowercased() {
+        case "png": type = "public.png"
+        case "jpg", "jpeg": type = "public.jpeg"
+        default: throw ToolError("save_to must end in .png or .jpg.")
+        }
+        let image = try window.map(Windows.capture) ?? capture(rect: display.frame)
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, type as CFString, 1, nil) else {
+            throw ToolError("Couldn't encode the screenshot.")
+        }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw ToolError("Couldn't encode the screenshot.") }
+        do {
+            try (data as Data).write(to: URL(fileURLWithPath: expanded), options: overwrite ? .atomic : .withoutOverwriting)
+        } catch CocoaError.fileWriteFileExists {
+            throw ToolError("\(expanded) already exists. Pick another name, or pass overwrite=true.")
+        } catch {
+            throw ToolError("Couldn't save the screenshot: \(error.localizedDescription)")
+        }
+        return (CGSize(width: image.width, height: image.height), expanded)
+    }
+
     /// Part of the screen, or of the mapping's window, at up to its full resolution, within the image limits.
     func zoom(rect: CGRect, in mapping: ScreenMapping) throws -> (Data, CGSize) {
         try Self.requireRecording()

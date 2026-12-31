@@ -24,7 +24,25 @@ struct WindowRef {
     func local(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - frame.minX, y: point.y - frame.minY) }
 }
 
+/// A window an agent picked by its id, as an accessibility element and as the window server knows it.
+struct ChosenWindow {
+    let element: AXUIElement
+    let ref: WindowRef
+}
+
 enum Windows {
+    /// The window with an id from list_apps. Fails when it's closed, rather than settling for another one.
+    static func chosen(_ id: String) throws -> ChosenWindow {
+        let element = try AXUI.shared.element(id)
+        guard AXUI.string(element, kAXRoleAttribute) == kAXWindowRole as String else {
+            throw ToolError("\(id) isn't a window. list_apps shows each app's windows with their ids.")
+        }
+        guard let number = self.id(of: element), let ref = info(number) else {
+            throw ToolError("Window \(id) is closed or can't be shown. list_apps shows the windows there are.")
+        }
+        return ChosenWindow(element: element, ref: ref)
+    }
+
     /// Windows on screen, front to back.
     static func onScreen() -> [WindowRef] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)

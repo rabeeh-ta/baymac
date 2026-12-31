@@ -52,7 +52,7 @@ let json = arguments.count > 2 ? arguments[2] : "{}"
 let prefix = arguments.count > 3 ? arguments[3] : "/tmp/baymac-cli"
 let parsed = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
 let started = Date()
-registry.call(arguments[1], arguments: parsed) { result in
+registry.call(arguments[1], arguments: parsed, caller: .local) { result in
     for text in result.text { print(text) }
     for (index, image) in result.images.enumerated() {
         let path = "\(prefix)-\(index).jpg"
