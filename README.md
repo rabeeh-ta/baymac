@@ -4,11 +4,13 @@
 
 <h1 align="center">Baymac</h1>
 
-<p align="center">Let your AI agents use your Mac the way you do.</p>
+<p align="center">Let your AI agents use your Mac and your Android phone the way you do.</p>
 
 Baymac is a macOS menu bar app that runs an MCP server on your Mac. Any agent that speaks MCP (Claude Code, Codex, Cursor, VS Code, Claude.ai, ChatGPT) can read what's on screen, click, type, scroll and take screenshots, in any app. It reads each window's accessibility tree, so agents see buttons and text fields by name instead of guessing from pixels, and it falls back to screenshots when they need to look. The download is about **1 MB**: native Swift, no dependencies.
 
 [Website](https://rabeeh-ta.github.io/baymac/) · [How it works](https://rabeeh-ta.github.io/baymac/how-it-works.html) · **[Download Baymac.dmg](https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.dmg)** · macOS 11+, Apple silicon and Intel
+
+**On Android:** [Download Baymac.apk](https://github.com/rabeeh-ta/baymac/releases/latest/download/Baymac.apk) · Android 11+, 64-bit ARM · [About the Android app](#android)
 
 ## Use it
 
@@ -74,6 +76,26 @@ Baymac isn't notarized yet. Click **Done**, open **System Settings → Privacy &
 Baymac has no account and no analytics. The only request it makes on its own is a check of this repo's GitHub releases every six hours, so it can install updates. It answers only requests that carry your token, and it listens only on this Mac until you allow your network or turn on Remote Access. Remote Access sends traffic through Cloudflare. Baymac downloads Cloudflare's `cloudflared` the first time you use it and checks that Cloudflare signed it.
 
 </details>
+
+## Android
+
+Baymac for Android turns your phone into an MCP server that agents can reach from anywhere. It works through Android's accessibility service, so it needs no computer, cable, root or USB debugging.
+
+1. Open `Baymac.apk` on the phone. If **Screen control** is greyed out, open **Settings → Apps → Baymac → ⋮ → Allow restricted settings**.
+2. Tap **Allow control**, turn Baymac on in Accessibility, go back and tap **Turn on**.
+3. Tap **Copy credentials** and give them to your agent.
+
+It uses a free Cloudflare quick tunnel, or your own tunnel and hostname (**Settings → My tunnel**). **Logs** shows which agents are connected and what each one did. Every request needs the token, and anyone who has it can use your phone, so treat it like a password. Baymac can't enter your PIN, and shell commands are off until you allow them. Other apps can see that an accessibility service is on, and some forbid automation.
+
+| | |
+|---|---|
+| See | `get_ui_state`, `find_elements`, `screenshot`, `wait_for`, `phone_status` |
+| Act | `click`, `type_text`, `press_key`, `scroll`, `drag`, `gesture`, `perform_action`, `wake_screen`, `batch` |
+| Apps | `list_apps`, `open_app`, `open_url`, `send_intent` |
+| Notifications, clipboard, files | `list_notifications`, `act_on_notification`, `read_clipboard`, `write_clipboard`, `list_files`, `read_file`, `write_file`, `delete_file` |
+| Optional | `run_shell` |
+
+The code is in [`android/`](android): Kotlin with no libraries. The APK includes Cloudflare's [cloudflared](https://github.com/cloudflare/cloudflared) (Apache 2.0), built from its source. To build it, run `./android/build-cloudflared.sh` (needs Go and the Android NDK), then `cd android && ./gradlew assembleDebug`. Releases sign with the `BAYMAC_ANDROID_KEYSTORE` and `BAYMAC_ANDROID_KEYSTORE_PASSWORD` secrets.
 
 ## Build
 

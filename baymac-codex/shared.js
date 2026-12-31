@@ -65,8 +65,18 @@ function renderReleases(releases) {
     const download = document.createElement('a');
     download.href = dmg.browser_download_url;
     download.textContent = 'DMG ↓';
-    download.setAttribute('aria-label', 'Download ' + name);
-    row.append(link, download);
+    download.setAttribute('aria-label', 'Download ' + name + ' for Mac');
+    const files = document.createElement('span');
+    files.append(download);
+    const apk = release.assets.find(asset => asset.name === 'Baymac.apk');
+    if (apk) {
+      const phone = document.createElement('a');
+      phone.href = apk.browser_download_url;
+      phone.textContent = 'APK ↓';
+      phone.setAttribute('aria-label', 'Download ' + name + ' for Android');
+      files.append('\u2003', phone);
+    }
+    row.append(link, files);
     if (!builds.length && $('#version')) $('#version').textContent = name + ' ↗';
     builds.push(row);
     if (builds.length === 4) break;

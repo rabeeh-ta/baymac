@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+*.keystore
+# Built from Cloudflare's source by build-cloudflared.sh
+app/src/main/jniLibs/

@@ -207,7 +207,7 @@ dialog p {font-size: 15px; color: #425269; margin-top: 12px}
 ul {padding: 0; border-top: 1px solid #dee6ee}
 li {display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #dee6ee; padding: 14px 0; font-weight: 650}
 li small {display: block; font-weight: 450; color: #44556f}
-li a:last-child, dialog .external, details a {color: var(--blue)}
+li a:last-child, li span a, dialog .external, details a {color: var(--blue)}
 details {margin-top: 20px; font-size: 14px}
 summary {cursor: pointer}
 body:has(dialog[open]) {overflow: hidden}
@@ -267,7 +267,7 @@ body:has(dialog[open]) {overflow: hidden}
 @media (max-width: 720px) {
   .brand {font-size: 23px}
   .actions .button, .finish .button {height: clamp(43px, 11.9vw, 54px); font-size: clamp(12px, 3.36vw, 16px); padding: 0 1.1em}
-  .actions {gap: 2vw}
+  .actions {gap: 2vw; flex-wrap: wrap; padding: 0 var(--edge)}
   .stars {padding-left: .55em; margin-left: 0}
   .stage p {font-size: 16px}
   .stage .demo-copy p {max-width: 21em}

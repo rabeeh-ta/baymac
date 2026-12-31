@@ -16,8 +16,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  android:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.27.5
+          cache: false
+      - name: Build cloudflared for Android
+        run: ./android/build-cloudflared.sh
+      # Every release signs with the same key. Android refuses updates signed with another one.
+      - name: Build and verify APK
+        env:
+          KEYSTORE: ${{ secrets.BAYMAC_ANDROID_KEYSTORE }}
+          BAYMAC_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.BAYMAC_ANDROID_KEYSTORE_PASSWORD }}
+          BAYMAC_RELEASE_BUILD: ${{ github.run_number }}
+        run: |
+          if [[ -z "$KEYSTORE" || -z "$BAYMAC_ANDROID_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Add the BAYMAC_ANDROID_KEYSTORE secrets. Without them, phones can't install the update."
+            exit 1
+          fi
+          export BAYMAC_ANDROID_KEYSTORE="$RUNNER_TEMP/baymac-android.jks"
+          echo "$KEYSTORE" | base64 --decode > "$BAYMAC_ANDROID_KEYSTORE"
+          (cd android && ./gradlew --no-daemon :app:assembleRelease)
+          rm "$BAYMAC_ANDROID_KEYSTORE"
+          cp android/app/build/outputs/apk/release/app-release.apk Baymac.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify Baymac.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: Baymac.apk
+          if-no-files-found: error
+
   release:
     if: github.ref == 'refs/heads/master'
+    needs: android
     runs-on: macos-15
     permissions:
       contents: write
@@ -50,6 +91,10 @@ jobs:
           BAYMAC_RELEASE_BUILD: ${{ github.run_number }}
           BAYMAC_RELEASE_REPOSITORY: ${{ github.repository }}
         run: ./package-dmg.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+          path: dist
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,7 +103,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists."
           else
-            gh release create "$tag" dist/Baymac.dmg --target "$GITHUB_SHA" \
+            gh release create "$tag" dist/Baymac.dmg dist/Baymac.apk --target "$GITHUB_SHA" \
               --title "Baymac ${GITHUB_SHA:0:8}" --latest \
-              --notes "Universal build for macOS 11+. This build is not notarized. If macOS says Apple could not verify Baymac, open System Settings → Privacy & Security, scroll down to Security and click Open Anyway."
+              --notes "Baymac.dmg: universal build for macOS 11+. Baymac.apk: Android 11+ on 64-bit ARM phones. This build is not notarized. If macOS says Apple could not verify Baymac, open System Settings → Privacy & Security, scroll down to Security and click Open Anyway."
           fi

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="blue">#2F6BFF</color>
+    <string name="accessibility_description">Lets the AI agents you connect read the screen, tap, type and scroll for you. Baymac answers only requests that carry your token, and only while it is turned on.</string>
+    <style name="Baymac" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:colorAccent">#2F6BFF</item>
+    </style>
+</resources>
